@@ -1211,14 +1211,31 @@
         <button class="tab-pill active" id="authTabLogin" type="button">Login</button>
         <button class="tab-pill" id="authTabSignup" type="button">Sign Up</button>
       </div>
-      <form id="authForm">
+      <form id="authForm" novalidate>
         <div class="form-group" id="authUsernameGroup" style="display:none;">
           <label class="form-label" for="authUsername">Street Alias (Unique)</label>
-          <input class="input" id="authUsername" placeholder="ApexDriver99" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" />
+          <input class="input" id="authUsername" autocomplete="username" placeholder="ApexDriver99" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" />
+          <span style="font-size:0.78rem;color:var(--steel-dim);">3–20 characters: letters, numbers, underscores only.</span>
         </div>
-        <div class="form-group"><label class="form-label" for="authEmail">Email</label><input class="input" id="authEmail" type="email" required placeholder="driver@typerush.gg" /></div>
-        <div class="form-group"><label class="form-label" for="authPassword">Password</label><input class="input" id="authPassword" type="password" required minlength="6" placeholder="••••••••" /></div>
-        <div id="authErrorMsg" style="color:#fca5a5;font-size:0.9rem;margin-bottom:10px;display:none;"></div>
+        <div class="form-group">
+          <label class="form-label" for="authEmail">Email Address</label>
+          <input class="input" id="authEmail" type="email" autocomplete="email" required placeholder="driver@typerush.gg" />
+        </div>
+        <div class="form-group" id="authPasswordGroup">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label class="form-label" for="authPassword">Password</label>
+            <button type="button" id="authForgotBtn" style="background:none;border:none;color:var(--accent-primary);font-size:0.8rem;font-weight:700;cursor:pointer;">Forgot password?</button>
+          </div>
+          <div style="position:relative;display:flex;align-items:center;">
+            <input class="input" id="authPassword" type="password" autocomplete="current-password" required minlength="6" placeholder="Minimum 6 characters" style="padding-right:42px;" />
+            <button type="button" id="authTogglePwdBtn" title="Show/Hide Password" style="position:absolute;right:8px;background:none;border:none;color:var(--steel-muted);cursor:pointer;font-size:1rem;padding:4px;">👁</button>
+          </div>
+        </div>
+        <div id="authErrorMsg" style="display:none;padding:9px 11px;border-radius:4px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;font-size:0.88rem;margin-bottom:10px;"></div>
+        <div id="authInfoBox" style="display:none;padding:10px 11px;border-radius:4px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.4);color:#86efac;font-size:0.88rem;margin-bottom:10px;">
+          <div id="authInfoText"></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="authResendBtn" style="display:none;margin-top:8px;">↻ Resend Confirmation Email</button>
+        </div>
         <button class="btn btn-primary" style="width:100%;" id="authSubmitBtn" type="submit">Login</button>
       </form>
     </div>
@@ -3281,55 +3298,89 @@
         if (!window.supabase) { $('mpStatusBadge').textContent = 'SDK Offline'; return; }
         state.sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
 
-        state.sb.auth.onAuthStateChange(async (_event, session) => {
+        let initialHandled = false;
+        state.sb.auth.onAuthStateChange(async (event, session) => {
           state.user = session?.user || null;
           state.accessToken = session?.access_token || null;
-          if (state.user) await loadCloudProfile();
-          else { state.profile = loadLocalProfile(); state.friends = []; }
-          syncAllUi(); renderMultiplayerGate();
+          if (state.user) {
+            await loadCloudProfile();
+          } else if (initialHandled || event === 'SIGNED_OUT') {
+            state.profile = loadLocalProfile();
+            state.friends = [];
+          }
+          initialHandled = true;
+          syncAllUi();
+          renderMultiplayerGate();
         });
 
         state.sb.auth.getSession().then(async ({ data }) => {
+          if (initialHandled) return;
+          initialHandled = true;
           state.user = data?.session?.user || null;
           state.accessToken = data?.session?.access_token || null;
           if (state.user) await loadCloudProfile();
-          syncAllUi(); renderMultiplayerGate();
+          syncAllUi();
+          renderMultiplayerGate();
         }).catch(() => { $('mpStatusBadge').textContent = 'Connection Error'; });
       }
 
       async function loadCloudProfile() {
         if (!state.sb || !state.user) return;
         const uid = state.user.id;
-        const [profRes, statsRes, carsRes, achRes, friendsRes, histRes] = await Promise.all([
-          state.sb.from('profiles').select('*').eq('id', uid).maybeSingle(),
-          state.sb.from('player_stats').select('*').eq('user_id', uid).maybeSingle(),
-          state.sb.from('unlocked_cars').select('car_id').eq('user_id', uid),
-          state.sb.from('user_achievements').select('achievements(code)').eq('user_id', uid),
-          state.sb.from('friends').select('friend_id, profiles!friends_friend_id_fkey(username, level)').eq('user_id', uid),
-          state.sb.from('race_players').select('final_position, wpm, accuracy, xp_earned, coins_earned, created_at, races(mode, track)').eq('user_id', uid).order('created_at', { ascending: false }).limit(15),
-        ]);
+        const fallbackName = (state.user.user_metadata?.username || state.user.email?.split('@')[0] || 'Driver').replace(/[^A-Za-z0-9_]/g, '').slice(0, 18) || 'Driver';
 
-        if (profRes.data) {
-          const p = profRes.data, st = statsRes.data || DEFAULT_LOCAL_PROFILE.stats, local = loadLocalProfile();
-          state.profile = {
-            username: p.username, level: p.level, xp: p.xp, coins: p.coins,
-            active_car: CARS.some(c => c.id === p.active_car) ? p.active_car : 'street_coupe',
-            car_color: p.car_color || '#f97316', last_daily_claim: p.last_daily_claim,
-            unlocked_cars: (carsRes.data || []).map(c => c.car_id),
-            achievements: (achRes.data || []).map(a => a.achievements?.code).filter(Boolean),
-            weak_keys: local.weak_keys || {},
-            stats: { ...DEFAULT_LOCAL_PROFILE.stats, ...st, career_defeated: st.career_defeated || [] },
-            history: (histRes.data || []).map(h => ({
-              mode: h.races?.mode || 'classic', track: TRACKS.find(t => t.id === h.races?.track)?.name || h.races?.track || 'District',
-              pos: h.final_position, wpm: h.wpm, acc: h.accuracy, xp: h.xp_earned, coins: h.coins_earned, at: h.created_at,
-            })),
-            settings: { ...DEFAULT_SETTINGS, ...local.settings, ...(p.settings || {}) },
-          };
-          if (!state.profile.unlocked_cars.includes('street_coupe')) state.profile.unlocked_cars.push('street_coupe');
-          state.garagePreviewCar = state.profile.active_car;
-          state.garageIndex = Math.max(0, CARS.findIndex(c => c.id === state.garagePreviewCar));
-          state.friends = (friendsRes.data || []).map(f => ({ id: f.friend_id, username: f.profiles?.username || 'Racer', level: f.profiles?.level || 1 }));
-          applySettingsToDom();
+        try {
+          let [profRes, statsRes, carsRes, achRes, friendsRes, histRes] = await Promise.all([
+            state.sb.from('profiles').select('*').eq('id', uid).maybeSingle(),
+            state.sb.from('player_stats').select('*').eq('user_id', uid).maybeSingle(),
+            state.sb.from('unlocked_cars').select('car_id').eq('user_id', uid),
+            state.sb.from('user_achievements').select('achievements(code)').eq('user_id', uid),
+            state.sb.from('friends').select('friend_id, profiles!friends_friend_id_fkey(username, level)').eq('user_id', uid),
+            state.sb.from('race_players').select('final_position, wpm, accuracy, xp_earned, coins_earned, created_at, races(mode, track)').eq('user_id', uid).order('created_at', { ascending: false }).limit(15),
+          ]);
+
+          // If user exists in auth.users without a profile row yet, auto-provision via ensure_profile RPC
+          if (!profRes.error && !profRes.data) {
+            const { data: ensured, error: ensErr } = await state.sb.rpc('ensure_profile', { p_preferred_username: fallbackName });
+            if (!ensErr && ensured) {
+              profRes = { data: ensured, error: null };
+              statsRes = await state.sb.from('player_stats').select('*').eq('user_id', uid).maybeSingle();
+              carsRes = await state.sb.from('unlocked_cars').select('car_id').eq('user_id', uid);
+            }
+          }
+
+          if (profRes.data) {
+            const p = profRes.data, st = statsRes.data || DEFAULT_LOCAL_PROFILE.stats, local = loadLocalProfile();
+            state.profile = {
+              username: p.username, level: p.level, xp: p.xp, coins: p.coins,
+              active_car: CARS.some(c => c.id === p.active_car) ? p.active_car : 'street_coupe',
+              car_color: p.car_color || '#f97316', last_daily_claim: p.last_daily_claim,
+              unlocked_cars: (carsRes.data || []).map(c => c.car_id),
+              achievements: (achRes.data || []).map(a => a.achievements?.code).filter(Boolean),
+              weak_keys: local.weak_keys || {},
+              stats: { ...DEFAULT_LOCAL_PROFILE.stats, ...st, career_defeated: st.career_defeated || [] },
+              history: (histRes.data || []).map(h => ({
+                mode: h.races?.mode || 'classic', track: TRACKS.find(t => t.id === h.races?.track)?.name || h.races?.track || 'District',
+                pos: h.final_position, wpm: h.wpm, acc: h.accuracy, xp: h.xp_earned, coins: h.coins_earned, at: h.created_at,
+              })),
+              settings: { ...DEFAULT_SETTINGS, ...local.settings, ...(p.settings || {}) },
+            };
+            if (!state.profile.unlocked_cars.includes('street_coupe')) state.profile.unlocked_cars.push('street_coupe');
+            state.garagePreviewCar = state.profile.active_car;
+            state.garageIndex = Math.max(0, CARS.findIndex(c => c.id === state.garagePreviewCar));
+            state.friends = (friendsRes.data || []).map(f => ({ id: f.friend_id, username: f.profiles?.username || 'Racer', level: f.profiles?.level || 1 }));
+            applySettingsToDom();
+          } else {
+            // Schema not run yet or profile missing: still reflect signed-in driver alias cleanly
+            const local = loadLocalProfile();
+            state.profile = { ...local, username: fallbackName };
+            if (profRes.error) {
+              toast('Signed in! Run supabase_schema.sql in Supabase SQL Editor to enable cloud stats & multiplayer.', 'info');
+            }
+          }
+        } catch {
+          const local = loadLocalProfile();
+          state.profile = { ...local, username: fallbackName };
         }
       }
 
@@ -3851,10 +3902,24 @@
         $('authTabLogin').classList.toggle('active', mode === 'login');
         $('authTabSignup').classList.toggle('active', mode === 'signup');
         $('authUsernameGroup').style.display = mode === 'signup' ? 'block' : 'none';
-        $('authUsername').required = mode === 'signup';
-        $('authSubmitBtn').textContent = mode === 'login' ? 'Login' : 'Create Driver License';
+        $('authPasswordGroup').style.display = mode === 'reset' ? 'none' : 'block';
+        $('authForgotBtn').style.display = mode === 'login' ? 'inline-block' : 'none';
+        $('authPassword').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+        $('authSubmitBtn').textContent = mode === 'login' ? 'Login' : mode === 'signup' ? 'Create Driver License' : 'Send Password Reset Email';
         $('authErrorMsg').style.display = 'none';
+        $('authInfoBox').style.display = 'none';
+        $('authResendBtn').style.display = 'none';
         $('authModal').classList.add('active');
+        setTimeout(() => (mode === 'signup' ? $('authUsername') : $('authEmail')).focus(), 60);
+      }
+
+      function formatAuthError(err) {
+        const msg = err?.message || 'Authentication failed';
+        if (/invalid login credentials/i.test(msg)) return 'Incorrect email or password. Double-check your credentials or click "Forgot password?".';
+        if (/email not confirmed/i.test(msg)) return 'Email not confirmed yet. Check your inbox/spam, or click "Resend Confirmation Email" below.';
+        if (/user already registered/i.test(msg)) return 'This email already has a Driver License. Switch to the Login tab instead.';
+        if (/rate limit/i.test(msg)) return 'Too many email requests in a short time. Please wait a minute and try again.';
+        return msg;
       }
 
       function bindEvents() {
@@ -3992,26 +4057,99 @@
         });
         $('mpOpenAuthBtn').addEventListener('click', () => openAuthModal('login'));
         $('closeAuthModalBtn').addEventListener('click', () => $('authModal').classList.remove('active'));
+        $('authModal').addEventListener('click', (e) => { if (e.target === $('authModal')) $('authModal').classList.remove('active'); });
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('authModal').classList.contains('active')) $('authModal').classList.remove('active'); });
         $('authTabLogin').addEventListener('click', () => openAuthModal('login'));
         $('authTabSignup').addEventListener('click', () => openAuthModal('signup'));
+        $('authForgotBtn').addEventListener('click', () => openAuthModal('reset'));
+        $('authTogglePwdBtn').addEventListener('click', () => {
+          const pwd = $('authPassword');
+          pwd.type = pwd.type === 'password' ? 'text' : 'password';
+        });
+        $('authResendBtn').addEventListener('click', async () => {
+          const email = $('authEmail').value.trim();
+          if (!email || !state.sb) return;
+          $('authResendBtn').disabled = true;
+          const { error } = await state.sb.auth.resend({ type: 'signup', email });
+          $('authResendBtn').disabled = false;
+          if (error) { $('authErrorMsg').textContent = formatAuthError(error); $('authErrorMsg').style.display = 'block'; }
+          else { $('authInfoText').textContent = `Confirmation email resent to ${email}. Check your inbox & spam folder.`; }
+        });
 
         $('authForm').addEventListener('submit', async (e) => {
-          e.preventDefault(); if (!state.sb) return;
-          const email = $('authEmail').value.trim(), password = $('authPassword').value, username = $('authUsername').value.trim();
-          const errEl = $('authErrorMsg'); errEl.style.display = 'none'; $('authSubmitBtn').disabled = true;
+          e.preventDefault();
+          if (!state.sb) return toast('Supabase client unavailable.', 'error');
+          const email = $('authEmail').value.trim();
+          const password = $('authPassword').value;
+          const username = $('authUsername').value.trim();
+          const errEl = $('authErrorMsg'), infoBox = $('authInfoBox'), infoText = $('authInfoText');
+          errEl.style.display = 'none';
+          infoBox.style.display = 'none';
+          $('authResendBtn').style.display = 'none';
+
+          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            errEl.textContent = 'Please enter a valid email address.';
+            errEl.style.display = 'block';
+            return $('authEmail').focus();
+          }
+
+          if (authMode !== 'reset' && password.length < 6) {
+            errEl.textContent = 'Password must be at least 6 characters.';
+            errEl.style.display = 'block';
+            return $('authPassword').focus();
+          }
+
+          $('authSubmitBtn').disabled = true;
+          const origBtnText = $('authSubmitBtn').textContent;
+          $('authSubmitBtn').textContent = authMode === 'login' ? 'Signing In...' : authMode === 'signup' ? 'Creating License...' : 'Sending Email...';
+
           try {
-            if (authMode === 'signup') {
-              if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) throw new Error('Alias must be 3–20 letters, numbers, or underscores.');
-              const { data, error } = await state.sb.auth.signUp({ email, password, options: { data: { username } } });
+            if (authMode === 'reset') {
+              const { error } = await state.sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+              if (error) throw error;
+              infoText.textContent = `Password reset link sent to ${email}. Check your inbox.`;
+              infoBox.style.display = 'block';
+            } else if (authMode === 'signup') {
+              if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+                throw new Error('Street Alias must be 3–20 letters, numbers, or underscores.');
+              }
+              // Pre-check username availability if profiles table exists
+              const { data: existing } = await state.sb.from('profiles').select('id').ilike('username', username).maybeSingle();
+              if (existing) throw new Error('That Street Alias is already taken. Choose another.');
+
+              const { data, error } = await state.sb.auth.signUp({
+                email,
+                password,
+                options: { data: { username }, emailRedirectTo: window.location.origin },
+              });
+              if (error) throw error;
+              if (data.session) {
+                $('authModal').classList.remove('active');
+                toast(`Welcome to the streets, ${username}!`, 'success');
+              } else {
+                infoText.textContent = `Account created for ${username}! Please check ${email} and click the confirmation link before logging in.`;
+                infoBox.style.display = 'block';
+                $('authResendBtn').style.display = 'inline-flex';
+              }
+            } else {
+              const { error } = await state.sb.auth.signInWithPassword({ email, password });
               if (error) throw error;
               $('authModal').classList.remove('active');
-              toast(data.session ? `Welcome to the streets, ${username}!` : 'Account created! Check email if confirmation is enabled.', 'success');
-            } else {
-              const { error } = await state.sb.auth.signInWithPassword({ email, password }); if (error) throw error;
-              $('authModal').classList.remove('active'); toast('Driver profile synced!', 'success');
+              toast('Driver profile synced!', 'success');
             }
-          } catch (err) { errEl.textContent = err.message || 'Authentication failed'; errEl.style.display = 'block'; }
-          finally { $('authSubmitBtn').disabled = false; }
+          } catch (err) {
+            const friendly = formatAuthError(err);
+            errEl.textContent = friendly;
+            errEl.style.display = 'block';
+            if (/email not confirmed/i.test(err?.message || '')) {
+              infoText.textContent = `Need a fresh verification link for ${email}?`;
+              infoBox.style.display = 'block';
+              $('authResendBtn').style.display = 'inline-flex';
+            }
+          } finally {
+            $('authSubmitBtn').disabled = false;
+            $('authSubmitBtn').textContent = origBtnText;
+          }
         });
 
         $('findQuickMatchBtn').addEventListener('click', findQuickMatch);

@@ -325,6 +325,52 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
+-- Ensure profile exists for already-registered Auth users (e.g., created before running schema)
+CREATE OR REPLACE FUNCTION public.ensure_profile(p_preferred_username text DEFAULT NULL)
+RETURNS public.profiles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  v_user auth.users;
+  v_prof public.profiles;
+  raw_name text;
+  clean_name text;
+  final_name text;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = uid;
+  IF FOUND THEN
+    INSERT INTO public.player_stats (user_id) VALUES (uid) ON CONFLICT DO NOTHING;
+    INSERT INTO public.unlocked_cars (user_id, car_id) VALUES (uid, 'street_coupe') ON CONFLICT DO NOTHING;
+    RETURN v_prof;
+  END IF;
+
+  SELECT * INTO v_user FROM auth.users WHERE id = uid;
+  raw_name := COALESCE(p_preferred_username, v_user.raw_user_meta_data->>'username', split_part(v_user.email, '@', 1), 'Racer');
+  clean_name := regexp_replace(raw_name, '[^A-Za-z0-9_]', '', 'g');
+  IF length(clean_name) < 3 THEN
+    clean_name := 'Racer_' || substr(replace(uid::text, '-', ''), 1, 6);
+  END IF;
+  clean_name := substr(clean_name, 1, 16);
+  final_name := clean_name;
+
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE lower(username) = lower(final_name)) THEN
+    final_name := substr(clean_name, 1, 13) || '_' || substr(replace(uid::text, '-', ''), 1, 4);
+  END IF;
+
+  INSERT INTO public.profiles (id, username) VALUES (uid, final_name) ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.player_stats (user_id) VALUES (uid) ON CONFLICT DO NOTHING;
+  INSERT INTO public.unlocked_cars (user_id, car_id) VALUES (uid, 'street_coupe') ON CONFLICT DO NOTHING;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = uid;
+  RETURN v_prof;
+END;
+$$;
+
 -- ============================================================================
 -- 6. HELPER: XP LEVEL CURVE & ROOM CODE GENERATOR
 -- ============================================================================
