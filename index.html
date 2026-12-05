@@ -3309,10 +3309,14 @@
       function initSupabase() {
         $('settingsSupabaseUrl').textContent = CONFIG.SUPABASE_URL;
         if (!window.supabase) { $('mpStatusBadge').textContent = 'SDK Offline'; return; }
-        state.sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
+        state.sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY, {
+          auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+        });
 
         let initialHandled = false;
-        const isRecoveryHash = /type=recovery/i.test(window.location.hash || '');
+        const hashStr = window.location.hash || '';
+        const isRecoveryHash = /type=recovery/i.test(hashStr);
+        const isSignupHash = /type=(signup|magiclink)/i.test(hashStr);
 
         state.sb.auth.onAuthStateChange(async (event, session) => {
           state.user = session?.user || null;
@@ -3328,6 +3332,14 @@
           renderMultiplayerGate();
           if (event === 'PASSWORD_RECOVERY') {
             openAuthModal('update_password');
+          } else if (event === 'SIGNED_IN') {
+            if (isSignupHash && window.location.hash) {
+              history.replaceState(null, '', window.location.pathname);
+              toast('Email verified! Driver profile synced.', 'success');
+            }
+            if (authMode !== 'update_password' && $('authModal').classList.contains('active')) {
+              $('authModal').classList.remove('active');
+            }
           }
         });
 
@@ -3341,6 +3353,9 @@
           renderMultiplayerGate();
           if (isRecoveryHash && state.user) {
             openAuthModal('update_password');
+          } else if (isSignupHash && state.user && window.location.hash) {
+            history.replaceState(null, '', window.location.pathname);
+            toast('Email verified! Driver profile synced.', 'success');
           }
         }).catch(() => { $('mpStatusBadge').textContent = 'Connection Error'; });
       }
