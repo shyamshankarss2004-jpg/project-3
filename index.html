@@ -57,6 +57,12 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    body.racing-lock {
+      overflow: hidden !important;
+      height: 100vh;
+      height: 100dvh;
+    }
+
     /* Full-Screen Cinematic Menu Background */
     #bgCanvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
     .bg-vignette {
@@ -369,6 +375,7 @@
     }
 
     .typing-prompt-box {
+      position: relative;
       background: rgba(6, 7, 10, 0.85);
       border: 1px solid rgba(203, 213, 225, 0.14);
       border-radius: 4px;
@@ -378,7 +385,7 @@
       line-height: 1.55;
       user-select: none;
       cursor: text;
-      max-height: 76px;
+      max-height: 98px;
       overflow-y: auto;
     }
     .typing-prompt-box.error-flash { border-color: var(--danger); box-shadow: inset 0 0 14px rgba(239, 68, 68, 0.35); }
@@ -1165,6 +1172,7 @@
         USE_EDGE_FUNCTION: false, // Set true if supabase/functions/submit-race is deployed; RPC validates server-side either way
         MP_BROADCAST_INTERVAL_MS: 120,
         TRACK_LENGTH_METERS: 1200,
+        MENU_MUSIC_URL: encodeURI('./Memphis- 9MM Goes Bang! Extended (Lyrics) (1).mp3'),
       };
 
       const MODES = [
@@ -1497,9 +1505,22 @@
       const AUDIO = {
         ctx: null, unlocked: false, currentScene: null,
         musicGain: null, musicTimer: null, musicStep: 0,
+        menuAudio: null, menuFadeTimer: null, menuFailed: false,
         engineOsc1: null, engineOsc2: null, engineFilter: null, engineGain: null, lastGear: 1,
 
         unlock() {
+          if (!this.menuAudio && typeof Audio !== 'undefined') {
+            try {
+              const el = new Audio(CONFIG.MENU_MUSIC_URL);
+              el.loop = true;
+              el.preload = 'auto';
+              el.volume = 0;
+              el.addEventListener('error', () => { this.menuFailed = true; });
+              this.menuAudio = el;
+            } catch {
+              this.menuFailed = true;
+            }
+          }
           if (this.unlocked && this.ctx) {
             if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
             return;
@@ -1523,15 +1544,57 @@
 
         sfxVol() { const s = state.profile.settings; return s.muteAll ? 0 : (s.sfxVol ?? 75) / 100; },
         musicVol() { const s = state.profile.settings; return s.muteAll ? 0 : (s.musicVol ?? 45) / 100; },
+        targetMenuVol() { return clamp(this.musicVol() * 0.65, 0, 0.45); }, // Medium background volume only
+
+        fadeMenuAudio(targetVol, pauseOnZero = false) {
+          const el = this.menuAudio;
+          if (!el || this.menuFailed) return;
+          if (this.menuFadeTimer) clearInterval(this.menuFadeTimer);
+          if (targetVol > 0 && el.paused) {
+            el.volume = 0;
+            el.play().catch(() => {});
+          }
+          this.menuFadeTimer = setInterval(() => {
+            const diff = targetVol - el.volume;
+            if (Math.abs(diff) <= 0.025) {
+              el.volume = clamp(targetVol, 0, 1);
+              clearInterval(this.menuFadeTimer);
+              this.menuFadeTimer = null;
+              if (pauseOnZero && targetVol <= 0.005) el.pause();
+            } else {
+              el.volume = clamp(el.volume + Math.sign(diff) * 0.025, 0, 1);
+            }
+          }, 30);
+        },
 
         refreshVolumes() {
+          if (this.menuAudio && !this.menuFailed && this.currentScene === 'menu') {
+            const tv = this.targetMenuVol();
+            if (tv <= 0.005) this.fadeMenuAudio(0, true);
+            else this.fadeMenuAudio(tv, false);
+          }
           if (!this.ctx || !this.musicGain) return;
           this.musicGain.gain.setTargetAtTime(this.musicVol() * 0.42, this.ctx.currentTime, 0.15);
         },
 
         transitionMusic(nextScene) {
           if (!this.unlocked || !this.ctx || !this.musicGain) return;
-          if (this.currentScene === nextScene && this.musicTimer) return;
+          if (this.currentScene === nextScene && (this.musicTimer || (nextScene === 'menu' && this.menuAudio && !this.menuAudio.paused))) return;
+
+          if (nextScene === 'menu' && this.menuAudio && !this.menuFailed) {
+            // Smoothly fade out synth track and fade in the user's Menu MP3 at medium volume
+            this.musicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.18);
+            if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+            this.currentScene = 'menu';
+            this.fadeMenuAudio(this.targetMenuVol(), false);
+            return;
+          }
+
+          // Fade out Menu MP3 smoothly when entering Garage, Race, or Results
+          if (this.menuAudio && !this.menuAudio.paused) {
+            this.fadeMenuAudio(0, true);
+          }
+
           this.musicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.18);
           setTimeout(() => {
             if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
@@ -2455,7 +2518,7 @@
                 state.race.status = 'racing';
                 state.race.startPerf = performance.now();
                 $('typingInput').disabled = false;
-                if (state.profile.settings.autoFocus) $('typingInput').focus();
+                if (state.profile.settings.autoFocus) $('typingInput').focus({ preventScroll: true });
                 AUDIO.startEngine();
               }, 380);
             }
@@ -2555,8 +2618,14 @@
               me.progress = (r.mode !== 'time_attack' && r.mode !== 'endless') ? (r.cursor / r.text.length) * 100 : ((r.cursor / r.text.length) * 100) % 100;
               this.updateCaretSpan(r.cursor, state.profile.settings.caret === 'block' ? 'ch-cur caret-block' : 'ch-cur');
               const activeEl = this.promptSpans[r.cursor], box = $('typingPromptBox');
-              if (activeEl && (activeEl.offsetTop > box.scrollTop + box.clientHeight - 36 || activeEl.offsetTop < box.scrollTop)) {
-                box.scrollTop = Math.max(0, activeEl.offsetTop - 20);
+              if (activeEl) {
+                const elTop = activeEl.offsetTop;
+                const elBot = elTop + activeEl.offsetHeight;
+                if (elBot > box.scrollTop + box.clientHeight - 8) {
+                  box.scrollTop = Math.max(0, elTop - 16);
+                } else if (elTop < box.scrollTop) {
+                  box.scrollTop = Math.max(0, elTop - 8);
+                }
               }
             }
           } else {
@@ -3202,7 +3271,9 @@
       function showView(viewId) {
         if (state.activeView === 'race' && viewId !== 'race') RACE_ENGINE.stop();
         state.activeView = viewId;
+        document.body.classList.toggle('racing-lock', viewId === 'race');
         $('appShell').classList.toggle('racing-fullscreen', viewId === 'race');
+        if (viewId === 'race') window.scrollTo(0, 0);
         document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
         $(`view-${viewId}`)?.classList.add('active');
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.nav === viewId));
@@ -3533,7 +3604,7 @@
         });
 
         const typingInput = $('typingInput');
-        $('typingPromptBox').addEventListener('click', () => typingInput.focus());
+        $('typingPromptBox').addEventListener('click', () => typingInput.focus({ preventScroll: true }));
         typingInput.addEventListener('input', () => {
           if (!state.race || state.race.status !== 'racing') { typingInput.value = ''; return; }
           const val = typingInput.value; typingInput.value = '';
@@ -3542,8 +3613,17 @@
         typingInput.addEventListener('keydown', (e) => {
           if ((e.key === 'Shift' || e.key === 'Enter') && state.race?.status === 'racing') { e.preventDefault(); RACE_ENGINE.activateNitro(); }
         });
-        $('activateNitroBtn').addEventListener('click', () => { RACE_ENGINE.activateNitro(); typingInput.focus(); });
-        $('raceMuteBtn').addEventListener('click', () => { updateSetting('muteAll', !state.profile.settings.muteAll); typingInput.focus(); });
+        // Prevent Spacebar/arrows from scrolling viewport during an active race
+        window.addEventListener('keydown', (e) => {
+          if (state.activeView === 'race' && document.activeElement !== typingInput && !$('authModal').classList.contains('active')) {
+            if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') e.preventDefault();
+            if (state.race?.status === 'racing' && !typingInput.disabled && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              typingInput.focus({ preventScroll: true });
+            }
+          }
+        });
+        $('activateNitroBtn').addEventListener('click', () => { RACE_ENGINE.activateNitro(); typingInput.focus({ preventScroll: true }); });
+        $('raceMuteBtn').addEventListener('click', () => { updateSetting('muteAll', !state.profile.settings.muteAll); typingInput.focus({ preventScroll: true }); });
         $('raceExitBtn').addEventListener('click', () => { RACE_ENGINE.stop(); if (state.race?.isMultiplayer) leaveMpRoom(); state.race = null; showView('home'); });
 
         $('resPrimaryActionBtn').addEventListener('click', async () => {
