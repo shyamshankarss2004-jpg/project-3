@@ -14,8 +14,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   username text UNIQUE NOT NULL CHECK (username ~ '^[A-Za-z0-9_]{3,20}$'),
-  active_car text NOT NULL DEFAULT 'neon_viper',
-  car_color text NOT NULL DEFAULT '#00f0ff',
+  active_car text NOT NULL DEFAULT 'street_coupe',
+  car_color text NOT NULL DEFAULT '#f97316',
   level integer NOT NULL DEFAULT 1 CHECK (level >= 1),
   xp integer NOT NULL DEFAULT 0 CHECK (xp >= 0),
   coins integer NOT NULL DEFAULT 250 CHECK (coins >= 0),
@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS public.player_stats (
   weekly_best_wpm integer NOT NULL DEFAULT 0 CHECK (weekly_best_wpm >= 0),
   weekly_races integer NOT NULL DEFAULT 0 CHECK (weekly_races >= 0),
   weekly_reset_at timestamptz NOT NULL DEFAULT date_trunc('week', now()),
+  reputation integer NOT NULL DEFAULT 0 CHECK (reputation >= 0),
+  career_defeated jsonb NOT NULL DEFAULT '[]'::jsonb,
   ghost_data jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -90,7 +92,7 @@ CREATE TABLE IF NOT EXISTS public.rooms (
   host_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   mode text NOT NULL DEFAULT 'classic' CHECK (mode IN ('classic', 'time_attack')),
   difficulty text NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard', 'expert')),
-  track text NOT NULL DEFAULT 'neon_city',
+  track text NOT NULL DEFAULT 'downtown_city',
   category text NOT NULL DEFAULT 'general',
   text_content text NOT NULL,
   is_private boolean NOT NULL DEFAULT true,
@@ -108,8 +110,8 @@ CREATE TABLE IF NOT EXISTS public.room_players (
   room_id uuid NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   username text NOT NULL,
-  car_id text NOT NULL DEFAULT 'neon_viper',
-  car_color text NOT NULL DEFAULT '#00f0ff',
+  car_id text NOT NULL DEFAULT 'street_coupe',
+  car_color text NOT NULL DEFAULT '#f97316',
   is_ready boolean NOT NULL DEFAULT false,
   is_host boolean NOT NULL DEFAULT false,
   joined_at timestamptz NOT NULL DEFAULT now(),
@@ -311,7 +313,7 @@ BEGIN
   ON CONFLICT (user_id) DO NOTHING;
 
   INSERT INTO public.unlocked_cars (user_id, car_id)
-  VALUES (NEW.id, 'neon_viper')
+  VALUES (NEW.id, 'street_coupe')
   ON CONFLICT (user_id, car_id) DO NOTHING;
 
   RETURN NEW;
@@ -387,6 +389,38 @@ BEGIN
 END;
 $$;
 
+-- Host Resets Room for Same-Room Rematch
+CREATE OR REPLACE FUNCTION public.rematch_room(p_room_id uuid, p_text_content text)
+RETURNS public.rooms
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  v_room public.rooms;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
+  IF v_room.host_id <> uid THEN RAISE EXCEPTION 'Only host can trigger rematch'; END IF;
+
+  UPDATE public.rooms
+  SET status = 'waiting',
+      race_id = NULL,
+      started_at = NULL,
+      text_content = left(p_text_content, 4000)
+  WHERE id = p_room_id
+  RETURNING * INTO v_room;
+
+  UPDATE public.room_players
+  SET is_ready = (user_id = uid)
+  WHERE room_id = p_room_id;
+
+  RETURN v_room;
+END;
+$$;
+
 -- Create Private Room
 CREATE OR REPLACE FUNCTION public.create_private_room(
   p_mode text,
@@ -422,7 +456,7 @@ BEGIN
   v_code := public.generate_room_code();
 
   INSERT INTO public.rooms (code, host_id, mode, difficulty, track, category, text_content, is_private, max_players, status)
-  VALUES (v_code, uid, COALESCE(p_mode, 'classic'), COALESCE(p_difficulty, 'medium'), COALESCE(p_track, 'neon_city'), COALESCE(p_category, 'general'), left(p_text_content, 4000), true, LEAST(8, GREATEST(2, COALESCE(p_max_players, 8))), 'waiting')
+  VALUES (v_code, uid, COALESCE(p_mode, 'classic'), COALESCE(p_difficulty, 'medium'), COALESCE(p_track, 'downtown_city'), COALESCE(p_category, 'general'), left(p_text_content, 4000), true, LEAST(8, GREATEST(2, COALESCE(p_max_players, 8))), 'waiting')
   RETURNING * INTO v_room;
 
   INSERT INTO public.room_players (room_id, user_id, username, car_id, car_color, is_ready, is_host)
@@ -532,7 +566,7 @@ BEGIN
   -- Otherwise create a new public room
   v_code := public.generate_room_code();
   INSERT INTO public.rooms (code, host_id, mode, difficulty, track, category, text_content, is_private, max_players, status)
-  VALUES (v_code, uid, 'classic', COALESCE(p_difficulty, 'medium'), COALESCE(p_track, 'neon_city'), 'general', left(p_text_content, 4000), false, 8, 'waiting')
+  VALUES (v_code, uid, 'classic', COALESCE(p_difficulty, 'medium'), COALESCE(p_track, 'downtown_city'), 'general', left(p_text_content, 4000), false, 8, 'waiting')
   RETURNING * INTO v_room;
 
   INSERT INTO public.room_players (room_id, user_id, username, car_id, car_color, is_ready, is_host)
@@ -586,6 +620,38 @@ BEGIN
   WHERE id = p_room_id;
 
   RETURN new_race_id;
+END;
+$$;
+
+-- Host Resets Room for Same-Room Rematch
+CREATE OR REPLACE FUNCTION public.rematch_room(p_room_id uuid, p_text_content text)
+RETURNS public.rooms
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  v_room public.rooms;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
+  IF v_room.host_id <> uid THEN RAISE EXCEPTION 'Only host can trigger rematch'; END IF;
+
+  UPDATE public.rooms
+  SET status = 'waiting',
+      race_id = NULL,
+      started_at = NULL,
+      text_content = left(p_text_content, 4000)
+  WHERE id = p_room_id
+  RETURNING * INTO v_room;
+
+  UPDATE public.room_players
+  SET is_ready = (user_id = uid)
+  WHERE room_id = p_room_id;
+
+  RETURN v_room;
 END;
 $$;
 
@@ -644,12 +710,12 @@ BEGIN
   END IF;
 
   CASE p_car_id
-    WHEN 'neon_viper' THEN car_cost := 0; car_min_level := 1;
-    WHEN 'cyber_gt' THEN car_cost := 450; car_min_level := 2;
-    WHEN 'photon_r' THEN car_cost := 1100; car_min_level := 4;
-    WHEN 'apex_hyper' THEN car_cost := 2200; car_min_level := 6;
-    WHEN 'quantum_x' THEN car_cost := 4000; car_min_level := 9;
-    WHEN 'eclipse_proto' THEN car_cost := 6500; car_min_level := 12;
+    WHEN 'street_coupe' THEN car_cost := 0; car_min_level := 1;
+    WHEN 'turbo_gt' THEN car_cost := 450; car_min_level := 2;
+    WHEN 'apex_rs' THEN car_cost := 1100; car_min_level := 4;
+    WHEN 'drift_v8' THEN car_cost := 2200; car_min_level := 6;
+    WHEN 'phantom_r' THEN car_cost := 4000; car_min_level := 9;
+    WHEN 'syndicate_gt' THEN car_cost := 6500; car_min_level := 12;
     ELSE RAISE EXCEPTION 'Invalid car ID';
   END CASE;
 
@@ -797,7 +863,8 @@ CREATE OR REPLACE FUNCTION public.submit_race_result(
   p_incorrect_chars integer,
   p_best_combo integer,
   p_client_time_ms integer,
-  p_ghost_data jsonb DEFAULT NULL
+  p_ghost_data jsonb DEFAULT NULL,
+  p_career_rival_id text DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -816,6 +883,7 @@ DECLARE
   calc_acc numeric(5,2);
   xp_gain integer;
   coin_gain integer;
+  rep_gain integer;
   v_xp integer;
   v_lvl integer;
   needed integer;
@@ -826,6 +894,7 @@ DECLARE
   new_total integer;
   new_avg numeric(6,2);
   w_reset boolean;
+  new_career jsonb;
 BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
 
@@ -851,18 +920,32 @@ BEGIN
     RAISE EXCEPTION 'Submitted typing speed exceeds realistic validation bounds';
   END IF;
 
-  is_win := (p_final_position = 1 AND v_race.mode IN ('classic', 'ai_challenge', 'ghost'));
+  is_win := (p_final_position = 1 AND v_race.mode IN ('classic', 'ai_challenge', 'ghost', 'career'));
 
   -- Trusted server-side reward calculation
   xp_gain := 25 + ROUND(calc_wpm * 0.75)::integer + ROUND(calc_acc * 0.2)::integer;
   coin_gain := 20 + ROUND(calc_wpm * 0.5)::integer;
+  rep_gain := 35 + ROUND(calc_wpm * 0.8)::integer;
+
   IF is_win THEN
     xp_gain := xp_gain + 45;
     coin_gain := coin_gain + 50;
+    rep_gain := rep_gain + 80;
   END IF;
   IF v_race.is_multiplayer THEN
     xp_gain := xp_gain + 35;
     coin_gain := coin_gain + 40;
+    rep_gain := rep_gain + 60;
+  END IF;
+
+  new_career := COALESCE(v_stats.career_defeated, '[]'::jsonb);
+  IF is_win AND p_career_rival_id IS NOT NULL AND length(p_career_rival_id) > 0 THEN
+    IF NOT (new_career @> jsonb_build_array(p_career_rival_id)) THEN
+      new_career := new_career || jsonb_build_array(p_career_rival_id);
+      xp_gain := xp_gain + 90;
+      coin_gain := coin_gain + 175;
+      rep_gain := rep_gain + 250;
+    END IF;
   END IF;
 
   -- Record race_players
@@ -884,7 +967,7 @@ BEGIN
   UPDATE public.player_stats
   SET total_races = new_total,
       wins = wins + CASE WHEN is_win THEN 1 ELSE 0 END,
-      losses = losses + CASE WHEN (NOT is_win AND v_race.mode IN ('classic', 'ai_challenge', 'ghost')) THEN 1 ELSE 0 END,
+      losses = losses + CASE WHEN (NOT is_win AND v_race.mode IN ('classic', 'ai_challenge', 'ghost', 'career')) THEN 1 ELSE 0 END,
       best_wpm = GREATEST(best_wpm, calc_wpm),
       avg_wpm = new_avg,
       best_accuracy = GREATEST(best_accuracy, calc_acc),
@@ -894,6 +977,8 @@ BEGIN
       weekly_best_wpm = GREATEST(CASE WHEN w_reset THEN 0 ELSE weekly_best_wpm END, calc_wpm),
       weekly_races = (CASE WHEN w_reset THEN 0 ELSE weekly_races END) + 1,
       weekly_reset_at = CASE WHEN w_reset THEN date_trunc('week', now()) ELSE weekly_reset_at END,
+      reputation = reputation + rep_gain,
+      career_defeated = new_career,
       ghost_data = CASE WHEN (p_ghost_data IS NOT NULL AND (ghost_data IS NULL OR calc_wpm >= COALESCE((ghost_data->>'wpm')::integer, 0))) THEN p_ghost_data ELSE ghost_data END,
       updated_at = now()
   WHERE user_id = uid;
@@ -941,6 +1026,7 @@ BEGIN
     'validated_ms', validated_ms,
     'xp_earned', xp_gain,
     'coins_earned', coin_gain,
+    'rep_earned', rep_gain,
     'new_level', v_lvl,
     'new_xp', v_xp,
     'new_coins', v_prof.coins + coin_gain,

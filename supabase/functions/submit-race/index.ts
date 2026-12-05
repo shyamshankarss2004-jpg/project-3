@@ -48,6 +48,7 @@ Deno.serve(async (req: Request) => {
       best_combo,
       client_time_ms,
       ghost_data = null,
+      career_rival_id = null,
     } = body ?? {};
 
     // Basic input sanity & anti-cheat bounds at Edge layer
@@ -82,6 +83,7 @@ Deno.serve(async (req: Request) => {
       p_best_combo: best_combo,
       p_client_time_ms: client_time_ms,
       p_ghost_data: ghost_data,
+      p_career_rival_id: career_rival_id,
     });
 
     if (error) {

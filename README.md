@@ -6,7 +6,7 @@ TypeRush is a futuristic arcade typing racing game built with **HTML5, CSS3, Van
 
 ## Project Files
 
-- `index.html` — Complete frontend (UI, CSS, Canvas racing engine, 6 game modes, 5 tracks + weather, Garage, Leaderboard, Profile, Settings, Web Audio synthesizer, and Supabase client).
+- `index.html` — Complete single-file frontend (underground street-racing UI, vertical navigation, 8-rival Wanted List Career mode, 6 realistic street tracks + weather, Industrial Garage carousel, O(1) typing engine with Slipstream & Turbo words, circular speedometer + gear shifts, weak-key analytics, multi-scene crossfading Web Audio soundtrack, and Supabase Realtime multiplayer).
 - `supabase_schema.sql` — Complete PostgreSQL schema, indexes, Row Level Security (RLS), column-level privilege protections, triggers, achievements seed data, and `SECURITY DEFINER` RPCs.
 - `supabase/functions/submit-race/index.ts` — Optional Supabase Edge Function adding an extra anti-cheat validation layer on top of `submit_race_result`.
 - `netlify.toml` — Static deployment & security headers configuration for Netlify.
