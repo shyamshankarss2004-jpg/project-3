@@ -167,9 +167,15 @@
     .main-container { width: 100%; max-width: 1260px; margin: 0 auto; padding: 24px 24px 60px; }
     .app-shell.racing-fullscreen .main-container { max-width: none; padding: 0; margin: 0; }
 
-    .view-section { display: none; animation: fadeSlide 0.2s ease forwards; }
+    .view-section {
+      display: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
     .view-section.active { display: block; }
-    @keyframes fadeSlide { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .view-section.visible { opacity: 1; transform: translateY(0); }
 
     .section-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
     .section-title { font-family: var(--font-display); font-size: 1.9rem; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #fff; line-height: 1.05; }
@@ -352,7 +358,7 @@
       top: 72px;
       left: 50%;
       transform: translateX(-50%);
-      width: min(820px, calc(100% - 24px));
+      width: min(720px, calc(100% - 350px));
       z-index: 14;
       background: rgba(9, 11, 15, 0.80);
       backdrop-filter: blur(8px);
@@ -361,6 +367,61 @@
       padding: 10px 14px;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
     }
+
+    /* LEFT TACTICAL MINIMAP & GAP RADAR */
+    .hud-minimap-panel {
+      position: absolute;
+      top: 72px;
+      left: 14px;
+      width: 158px;
+      z-index: 14;
+      background: rgba(9, 11, 15, 0.82);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(203, 213, 225, 0.18);
+      border-left: 3px solid var(--accent-primary);
+      border-radius: 6px;
+      padding: 8px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      pointer-events: none;
+    }
+
+    .minimap-title {
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+      letter-spacing: 1.2px;
+      color: var(--steel-muted);
+      text-transform: uppercase;
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    #minimapCanvas {
+      width: 100%;
+      height: 150px;
+      display: block;
+      border-radius: 4px;
+      background: rgba(6, 7, 10, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .minimap-gaps {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .gap-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+      color: var(--silver);
+    }
+    .gap-row.is-me { color: var(--accent-amber); }
 
     .hud-typing-meta {
       display: flex;
@@ -492,9 +553,10 @@
     .room-code-box { font-family: var(--font-brand); font-size: 1.75rem; letter-spacing: 5px; color: var(--accent-primary); background: #090b0e; border: 1px dashed var(--accent-primary); border-radius: var(--radius-sm); padding: 7px 16px; display: inline-block; }
     .chat-box { height: 168px; overflow-y: auto; background: #080a0d; border: 1px solid var(--border-steel); border-radius: var(--radius-sm); padding: 10px; font-size: 0.92rem; margin-bottom: 8px; }
 
-    .modal-backdrop { position: fixed; inset: 0; background: rgba(5, 6, 8, 0.84); backdrop-filter: blur(6px); z-index: 100; display: none; align-items: center; justify-content: center; padding: 16px; }
-    .modal-backdrop.active { display: flex; }
-    .modal-card { width: 100%; max-width: 440px; background: #12151b; border: 1px solid var(--border-accent); border-top: 3px solid var(--accent-primary); border-radius: var(--radius-md); padding: 24px; position: relative; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(5, 6, 8, 0.84); backdrop-filter: blur(6px); z-index: 100; display: flex; opacity: 0; pointer-events: none; align-items: center; justify-content: center; padding: 16px; transition: opacity 0.2s ease; }
+    .modal-backdrop.active { opacity: 1; pointer-events: auto; }
+    .modal-card { width: 100%; max-width: 440px; background: #12151b; border: 1px solid var(--border-accent); border-top: 3px solid var(--accent-primary); border-radius: var(--radius-md); padding: 24px; position: relative; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8); transform: scale(0.95); transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    .modal-backdrop.active .modal-card { transform: scale(1); }
     .modal-close { position: absolute; top: 12px; right: 14px; background: none; border: none; color: var(--steel-muted); font-size: 1.4rem; cursor: pointer; }
 
     .toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 150; display: flex; flex-direction: column; gap: 8px; max-width: 340px; }
@@ -519,7 +581,9 @@
       .grid-2 { grid-template-columns: 1fr; }
       .speedo-svg { width: 118px; height: 118px; }
       .hud-bottom-right { width: 195px; padding: 8px 10px; }
-      .hud-typing-panel { top: 82px; }
+      .hud-typing-panel { top: 82px; width: min(740px, calc(100% - 24px)); }
+      .hud-minimap-panel { top: auto; bottom: 142px; left: 12px; width: 132px; padding: 6px; }
+      #minimapCanvas { height: 92px; }
     }
     @media (max-width: 560px) {
       .grid-4, .grid-3 { grid-template-columns: 1fr; }
@@ -530,6 +594,7 @@
       .hud-bottom-right { right: 8px; bottom: 8px; width: 168px; }
       .hud-top-bar { left: 8px; right: 8px; top: 6px; padding: 6px 8px; }
       .hud-typing-panel { top: 88px; width: calc(100% - 16px); padding: 8px; }
+      .hud-minimap-panel { display: none; }
       .hud-callout-stack { left: 8px; bottom: 112px; }
     }
   </style>
@@ -594,7 +659,7 @@
     <!-- MAIN CONTENT STAGE -->
     <main class="main-container">
       <!-- 1. HOME -->
-      <section id="view-home" class="view-section active">
+      <section id="view-home" class="view-section active visible">
         <div class="hero-stage">
           <div class="hero-kicker">THIRD-PERSON STREET TYPING CIRCUIT</div>
           <h1 class="hero-headline">OWN THE <span>BLACKTOP</span>. OUTRUN THE LIST.</h1>
@@ -1021,6 +1086,13 @@
               <button class="btn btn-ghost btn-sm" id="raceMuteBtn" type="button">🔊</button>
               <button class="btn btn-danger btn-sm" id="raceExitBtn" type="button">✕ Exit</button>
             </div>
+          </div>
+
+          <!-- LIVE TRACK MINIMAP & GAP RADAR -->
+          <div class="hud-minimap-panel" id="minimapPanel">
+            <div class="minimap-title"><span>ROUTE MAP</span><span style="color:var(--accent-primary);">LIVE</span></div>
+            <canvas id="minimapCanvas"></canvas>
+            <div class="minimap-gaps" id="minimapGaps"></div>
           </div>
 
           <!-- CENTER-UPPER TYPING SENTENCE PANEL -->
@@ -1726,13 +1798,13 @@
       const CAR_SPRITE_CACHE = new Map();
       const GRAD_CACHE = new Map();
 
-      function fitCanvas(canvas) {
+      function fitCanvas(canvas, minW = 280, minH = 120) {
         if (!canvas) return null;
         const rect = canvas.getBoundingClientRect();
         const maxDpr = state.profile.settings.graphics === 'low' ? 1 : 2;
         const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-        const w = Math.max(280, Math.floor(rect.width));
-        const h = Math.max(120, Math.floor(rect.height));
+        const w = Math.max(minW, Math.floor(rect.width));
+        const h = Math.max(minH, Math.floor(rect.height));
         if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
           canvas.width = Math.floor(w * dpr);
           canvas.height = Math.floor(h * dpr);
@@ -2038,7 +2110,7 @@
           ctx.fillRect(0, horizonY, w, roadH);
 
           // 2. Pseudo-3D Perspective Road Projection (strips from horizon -> foreground)
-          const camPull = me.boosting ? 0.06 : 0; // slight FOV pull at boost
+          const camPull = r.camPull || 0; // smoothed FOV pull during boost
           const strips = 68;
           const projectRow = (p) => {
             const zDist = 11.5 / Math.max(0.045, p);
@@ -2106,14 +2178,15 @@
             }
           }
 
-          // Opponent Cars & Ambient Traffic on the Same Road
+          // Opponent Cars & Ambient Traffic on the Same Road (using smoothed visualProgress)
+          const myVisProg = me.visualProgress ?? me.progress;
           r.racers.forEach((car) => {
             if (car.isMe) return;
             let dz;
-            if (r.mode === 'time_attack' || r.mode === 'endless') {
+            if (r.mode === 'time_attack' || r.mode === 'endless' || r.mode === 'survival') {
               dz = car.ambientDz ?? 90;
             } else {
-              dz = ((car.progress - me.progress) / 100) * CONFIG.TRACK_LENGTH_METERS;
+              dz = ((car.progress - myVisProg) / 100) * CONFIG.TRACK_LENGTH_METERS;
             }
             if (dz >= -4 && dz <= 240) {
               drawQueue.push({ kind: 'car', dz: Math.max(7, dz), car });
@@ -2159,11 +2232,12 @@
             }
           });
 
-          // 4. Player Car in Lower-Middle Foreground (Behind-Car Chase Camera)
-          const playerScale = clamp(w / 760, 0.9, 1.38);
+          // 4. Player Car in Lower-Middle Foreground (Behind-Car Chase Camera with Smooth Phase & Torque Pitch)
+          const accelLean = clamp((me.targetSpeed - me.speed) * 0.00055, -0.035, 0.055);
+          const playerScale = clamp(w / 760, 0.9, 1.38) * (1 - accelLean * 0.35);
           const playerScreenX = w * 0.5 + me.laneOffset * (w * 0.14);
-          const bounceY = Math.sin(timeSec * (12 + me.speed * 0.08)) * (me.speed > 20 ? 1.6 : 0.3);
-          const playerScreenY = h * 0.81 + bounceY;
+          const bounceY = Math.sin(r.bouncePhase || 0) * (me.speed > 20 ? 1.1 : 0.2);
+          const playerScreenY = h * (0.81 - accelLean * 0.14) + bounceY;
 
           // Slipstream air streaks over car
           if (r.drafting) {
@@ -2335,6 +2409,7 @@
         rafId: null, lastFrame: 0, lastHudTick: 0, lastSpeedoVal: -1,
         countdownTimer: null, weatherParticles: [], speedLines: [],
         ghostSamples: [], lastGhostSampleMs: 0, promptSpans: [], turboRanges: [],
+        minimapRoute: [],
 
         start(opts) {
           this.stop();
@@ -2346,7 +2421,7 @@
             id: state.user?.id || 'me', name: state.profile.username,
             carId: state.profile.active_car, color: state.profile.car_color,
             isMe: true, isAi: false, isGhost: false,
-            progress: 0, distanceM: 0, speed: 0, nitro: 0,
+            progress: 0, visualProgress: 0, distanceM: 0, speed: 0, targetSpeed: 0, recentKeyTimes: [], nitro: 0,
             boosting: false, boostLeft: 0, cooldownLeft: 0,
             brakingTimer: 0, laneOffset: -0.2, targetLaneOffset: -0.2, steerAngle: 0,
             wpm: 0, accuracy: 100, finished: false, finishTimeMs: null,
@@ -2421,9 +2496,17 @@
             correctChars: 0, incorrectChars: 0, combo: 0, bestCombo: 0, nitroCounterForTurbo: 0,
             health: 100, momentum: 100, heat: 1, interceptorDz: 38,
             segmentIndex: 1, totalSegments: (mode === 'time_attack' || mode === 'endless') ? '∞' : 1,
-            elapsedMs: 0, startPerf: 0, worldZ: 0, shake: 0, drafting: false, errorKeys: {},
+            elapsedMs: 0, startPerf: 0, worldZ: 0, camPull: 0, bouncePhase: 0, shake: 0, drafting: false, errorKeys: {},
             racers, me, lightningAlpha: 0,
           };
+
+          // Precompute normalized minimap street route once per race (zero per-frame allocations)
+          this.minimapRoute = Array.from({ length: 28 }, (_, i) => {
+            const t = i / 27;
+            const z = t * CONFIG.TRACK_LENGTH_METERS;
+            const curve = Math.sin(z * 0.0045) * 0.24 + Math.cos(z * 0.0021) * 0.14;
+            return { x: 0.5 + curve, y: 0.92 - t * 0.84 };
+          });
 
           this.ghostSamples = [[0, 0]];
           this.lastGhostSampleMs = 0;
@@ -2447,6 +2530,7 @@
           this.updateHud(true);
           this.updateSpeedometer(0, 1);
           showView('race');
+          this.drawMinimap();
           AUDIO.transitionMusic('race');
 
           const delayMs = opts.goAt ? Math.max(1000, opts.goAt - Date.now()) : 3000;
@@ -2569,6 +2653,11 @@
             r.hadErrorAtCursor = false;
             r.cursor++;
 
+            // Record keystroke timestamp for smooth rolling-cadence target speed (eliminates jerky spikes)
+            const kNow = performance.now();
+            me.recentKeyTimes.push(kNow);
+            while (me.recentKeyTimes.length && kNow - me.recentKeyTimes[0] > 2200) me.recentKeyTimes.shift();
+
             // Heat Level scales with clean streaks
             r.heat = r.combo >= 65 ? 5 : r.combo >= 45 ? 4 : r.combo >= 28 ? 3 : r.combo >= 15 ? 2 : 1;
 
@@ -2580,8 +2669,7 @@
               }
             });
 
-            const comboFactor = Math.min(1.6, 1 + r.combo * 0.015);
-            me.speed = clamp(me.speed + 24 * comboFactor * (r.drafting ? 1.15 : 1), 45, me.boosting ? 390 : (r.drafting ? 310 : 285));
+            const comboFactor = Math.min(1.5, 1 + r.combo * 0.012);
             r.momentum = clamp(r.momentum + 8, 0, 100);
             if (!me.boosting && me.cooldownLeft <= 0) me.nitro = clamp(me.nitro + 2.4 * comboFactor, 0, 100);
 
@@ -2635,9 +2723,10 @@
             this.turboRanges.forEach((tr) => { if (r.cursor >= tr.start && r.cursor <= tr.end) tr.failed = true; });
             this.updateCaretSpan(r.cursor, 'ch-err');
 
-            me.speed = Math.max(15, me.speed * 0.68);
+            me.recentKeyTimes = me.recentKeyTimes.slice(-2);
+            me.targetSpeed = Math.max(20, me.targetSpeed * 0.72);
             me.brakingTimer = 0.35;
-            me.steerAngle = (Math.random() > 0.5 ? 1 : -1) * 0.65;
+            me.steerAngle = (Math.random() > 0.5 ? 1 : -1) * 0.55;
             r.shake = state.profile.settings.reduceShake ? 0 : 4;
             AUDIO.playKey(false);
 
@@ -2680,7 +2769,17 @@
           if (r.status === 'racing' || r.status === 'finishing') {
             if (r.status === 'racing') r.elapsedMs = now - r.startPerf;
             me.brakingTimer = Math.max(0, me.brakingTimer - dt);
-            me.speed = Math.max(0, me.speed - (me.boosting ? 20 : 40) * dt);
+
+            // Rolling 2.2s typing cadence -> smooth targetSpeed -> critically-damped acceleration & coasting
+            while (me.recentKeyTimes.length && now - me.recentKeyTimes[0] > 2300) me.recentKeyTimes.shift();
+            const recentCount = me.recentKeyTimes.length;
+            const cadenceWpm = recentCount > 0 ? Math.max(22, (recentCount / 5) * (60 / 2.2)) : 0;
+            const maxNormal = r.drafting ? 310 : 285;
+            const baseTarget = recentCount > 0 ? clamp(48 + cadenceWpm * 2.45 * (r.drafting ? 1.12 : 1), 48, maxNormal) : 0;
+            me.targetSpeed = me.boosting ? clamp(baseTarget + 110, 290, 390) : baseTarget;
+
+            const accelRate = me.targetSpeed > me.speed ? (me.boosting ? 5.2 : 3.6) : 1.75;
+            me.speed += (me.targetSpeed - me.speed) * (1 - Math.exp(-accelRate * dt));
 
             if (me.boosting) {
               me.boostLeft -= dt;
@@ -2690,12 +2789,16 @@
               me.cooldownLeft = Math.max(0, me.cooldownLeft - dt);
             }
 
-            // World forward motion synced smoothly with progress in fixed races or speed in distance races
+            // Smooth camera pull, suspension phase accumulator, and fluid world travel
+            r.camPull += ((me.boosting ? 0.055 : 0) - r.camPull) * (1 - Math.exp(-4.5 * dt));
+            r.bouncePhase += (6 + me.speed * 0.045) * dt;
+            me.visualProgress += (me.progress - me.visualProgress) * (1 - Math.exp(-6.5 * dt));
+
             if (r.mode === 'time_attack' || r.mode === 'endless' || r.mode === 'survival') {
-              r.worldZ += (me.speed * 0.42 + 12) * dt;
+              r.worldZ += (me.speed * 0.36) * dt;
             } else {
-              const targetZ = (me.progress / 100) * CONFIG.TRACK_LENGTH_METERS + (r.status === 'finishing' ? 25 : 0);
-              r.worldZ += (targetZ - r.worldZ) * Math.min(1, dt * 9) + (me.speed * 0.04) * dt;
+              const targetZ = (me.visualProgress / 100) * CONFIG.TRACK_LENGTH_METERS + (r.status === 'finishing' ? 25 : 0);
+              r.worldZ += (targetZ - r.worldZ) * (1 - Math.exp(-10 * dt));
             }
 
             // Live WPM & Accuracy
@@ -2794,9 +2897,11 @@
               this.lastHudTick = now;
               this.updateHud(false);
               this.updateSpeedometer(me.speed, gear);
+              this.drawMinimap();
             }
           } else {
-            r.worldZ += 18 * dt;
+            r.worldZ += 16 * dt;
+            r.bouncePhase += 5 * dt;
           }
 
           const res = fitCanvas($('raceCanvas'));
@@ -2869,6 +2974,86 @@
               <span style="color:var(--accent-primary);">${Math.round(c.progress)}%</span>
             </div>
           `).join('');
+
+          // Live distance gaps on Minimap Panel (meters ahead / behind YOU)
+          const gapsEl = $('minimapGaps');
+          if (gapsEl) {
+            const myProg = me.visualProgress ?? me.progress;
+            gapsEl.innerHTML = sorted.slice(0, 4).map((c) => {
+              const diffM = Math.round(((c.progress - myProg) / 100) * CONFIG.TRACK_LENGTH_METERS);
+              const gapTxt = c.isMe ? 'YOU' : (diffM >= 0 ? `+${diffM}m` : `${diffM}m`);
+              const col = c.isMe ? 'var(--accent-amber)' : (diffM > 0 ? '#ef4444' : '#22c55e');
+              return `<div class="gap-row ${c.isMe ? 'is-me' : ''}">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:86px;">${escapeHtml(c.name)}</span>
+                <span style="color:${col};">${gapTxt}</span>
+              </div>`;
+            }).join('');
+          }
+        },
+
+        drawMinimap() {
+          const r = state.race, canvas = $('minimapCanvas');
+          if (!r || !canvas || !this.minimapRoute.length) return;
+          const res = fitCanvas(canvas, 80, 80);
+          if (!res) return;
+          const { ctx, w, h } = res;
+          ctx.clearRect(0, 0, w, h);
+
+          // Winding Route Path
+          ctx.strokeStyle = 'rgba(203, 213, 225, 0.28)';
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          this.minimapRoute.forEach((pt, idx) => {
+            const px = pt.x * w, py = pt.y * h;
+            if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+
+          // Checkered Finish Marker at Top of Route
+          const endPt = this.minimapRoute[this.minimapRoute.length - 1];
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(endPt.x * w - 9, endPt.y * h - 3, 18, 5);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(endPt.x * w - 9, endPt.y * h - 3, 9, 5);
+
+          const sampleAt = (pct) => {
+            const clamped = clamp(pct, 0, 100) / 100;
+            const fIdx = clamped * (this.minimapRoute.length - 1);
+            const i0 = Math.floor(fIdx), i1 = Math.min(this.minimapRoute.length - 1, i0 + 1);
+            const frac = fIdx - i0;
+            const p0 = this.minimapRoute[i0], p1 = this.minimapRoute[i1];
+            return { x: (p0.x + (p1.x - p0.x) * frac) * w, y: (p0.y + (p1.y - p0.y) * frac) * h };
+          };
+
+          // Opponents + Interceptor + Player Dots
+          r.racers.forEach((c) => {
+            if (c.isMe || c.isTraffic) return;
+            const pct = (r.mode === 'time_attack' || r.mode === 'endless' || r.mode === 'survival')
+              ? clamp(50 + ((c.ambientDz ?? 60) - 60) * 0.3, 5, 95)
+              : c.progress;
+            const pt = sampleAt(pct);
+            ctx.fillStyle = c.color || '#cbd5e1';
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.2, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#07080a'; ctx.lineWidth = 1.2; ctx.stroke();
+          });
+
+          if (r.heat >= 2) {
+            const myPct = r.me.visualProgress ?? r.me.progress;
+            const copPct = myPct - (r.interceptorDz / CONFIG.TRACK_LENGTH_METERS) * 100;
+            const cpt = sampleAt(copPct);
+            ctx.fillStyle = (Math.floor(performance.now() / 160) % 2 === 0) ? '#ef4444' : '#3b82f6';
+            ctx.beginPath(); ctx.arc(cpt.x, cpt.y, 4.5, 0, Math.PI * 2); ctx.fill();
+          }
+
+          const myPct = (r.mode === 'time_attack' || r.mode === 'endless' || r.mode === 'survival')
+            ? ((r.me.distanceM % 600) / 600) * 100
+            : (r.me.visualProgress ?? r.me.progress);
+          const mpt = sampleAt(myPct);
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath(); ctx.arc(mpt.x, mpt.y, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
         },
 
         async finishRace(completed, customBanner = '') {
@@ -3274,8 +3459,14 @@
         document.body.classList.toggle('racing-lock', viewId === 'race');
         $('appShell').classList.toggle('racing-fullscreen', viewId === 'race');
         if (viewId === 'race') window.scrollTo(0, 0);
-        document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
-        $(`view-${viewId}`)?.classList.add('active');
+        document.querySelectorAll('.view-section').forEach(el => {
+          el.classList.remove('active', 'visible');
+        });
+        const target = $(`view-${viewId}`);
+        if (target) {
+          target.classList.add('active');
+          requestAnimationFrame(() => requestAnimationFrame(() => target.classList.add('visible')));
+        }
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.nav === viewId));
         $('sidebarNav').classList.remove('open');
 
