@@ -446,7 +446,7 @@
       line-height: 1.55;
       user-select: none;
       cursor: text;
-      max-height: 98px;
+      max-height: 112px;
       overflow-y: auto;
     }
     .typing-prompt-box.error-flash { border-color: var(--danger); box-shadow: inset 0 0 14px rgba(239, 68, 68, 0.35); }
@@ -1814,38 +1814,55 @@
         return { ctx, w, h };
       }
 
-      // Side-profile sprite used on Home Menu & Garage Showroom
+      // Side-profile sprite used on Home Menu (6 distinct silhouettes)
       function getSideCarSprite(carId, color) {
-        const key = `side:${carId}:${color}`;
+        const key = `side2:${carId}:${color}`;
         if (CAR_SPRITE_CACHE.has(key)) return CAR_SPRITE_CACHE.get(key);
-        const off = document.createElement('canvas'); off.width = 140; off.height = 60;
+        const off = document.createElement('canvas'); off.width = 150; off.height = 64;
         const ctx = off.getContext('2d');
-        ctx.translate(70, 30);
+        ctx.translate(75, 32);
         ctx.fillStyle = 'rgba(0,0,0,0.62)';
-        ctx.beginPath(); ctx.ellipse(0, 12, 52, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, 12, 54, 12, 0, 0, Math.PI * 2); ctx.fill();
 
-        const bodyGrad = ctx.createLinearGradient(-48, -16, 48, 12);
+        const bodyGrad = ctx.createLinearGradient(-50, -18, 50, 12);
         bodyGrad.addColorStop(0, color); bodyGrad.addColorStop(0.6, color); bodyGrad.addColorStop(1, '#111318');
-        ctx.fillStyle = bodyGrad; ctx.strokeStyle = 'rgba(248,250,252,0.5)'; ctx.lineWidth = 1.4;
+        ctx.fillStyle = bodyGrad; ctx.strokeStyle = 'rgba(248,250,252,0.52)'; ctx.lineWidth = 1.4;
         ctx.beginPath();
-        if (carId === 'phantom_r' || carId === 'syndicate_gt') {
-          ctx.moveTo(-48, 8); ctx.lineTo(-46, -6); ctx.lineTo(-18, -16); ctx.lineTo(14, -14); ctx.lineTo(48, -2); ctx.lineTo(50, 8);
+        if (carId === 'syndicate_gt') {
+          ctx.moveTo(-52, 8); ctx.lineTo(-48, -4); ctx.lineTo(-26, -8); ctx.lineTo(-14, -20); ctx.lineTo(12, -14); ctx.lineTo(52, -1); ctx.lineTo(54, 8);
+        } else if (carId === 'phantom_r') {
+          ctx.moveTo(-50, 8); ctx.lineTo(-47, -5); ctx.lineTo(-16, -15); ctx.lineTo(14, -13); ctx.lineTo(50, -1); ctx.lineTo(52, 8);
+        } else if (carId === 'drift_v8') {
+          ctx.moveTo(-48, 8); ctx.lineTo(-48, -10); ctx.lineTo(-24, -18); ctx.lineTo(12, -17); ctx.lineTo(48, -6); ctx.lineTo(48, 8);
         } else {
-          ctx.moveTo(-46, 8); ctx.lineTo(-44, -8); ctx.lineTo(-22, -16); ctx.lineTo(12, -15); ctx.lineTo(46, -4); ctx.lineTo(48, 8);
+          ctx.moveTo(-45, 8); ctx.lineTo(-43, -8); ctx.lineTo(-22, -16); ctx.lineTo(11, -15); ctx.lineTo(45, -4); ctx.lineTo(47, 8);
         }
         ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // Cabin window
         ctx.fillStyle = '#0b0e14';
         ctx.beginPath(); ctx.moveTo(-16, -13); ctx.lineTo(10, -12); ctx.lineTo(24, -4); ctx.lineTo(-20, -4); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#090b0f'; ctx.fillRect(-48, -14, 7, 8); // Rear wing
-        [[-28, 9], [28, 9]].forEach(([wx, wy]) => {
+
+        // Distinct spoilers / shark fin
+        ctx.fillStyle = '#090b0f';
+        if (carId === 'turbo_gt' || carId === 'apex_rs') {
+          ctx.fillRect(-48, -17, 10, 4); ctx.fillRect(-44, -14, 3, 7);
+        } else if (carId === 'syndicate_gt') {
+          ctx.fillRect(-52, -19, 12, 4); ctx.fillRect(-48, -16, 3, 10);
+          ctx.beginPath(); ctx.moveTo(-26, -16); ctx.lineTo(-42, -16); ctx.lineTo(-26, -8); ctx.closePath(); ctx.fill();
+        } else if (carId === 'drift_v8') {
+          ctx.fillRect(-48, -12, 6, 3);
+        }
+
+        [[-29, 9], [29, 9]].forEach(([wx, wy]) => {
           ctx.fillStyle = '#090b0e'; ctx.beginPath(); ctx.arc(wx, wy, 10, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.arc(wx, wy, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = carId === 'syndicate_gt' ? '#f97316' : '#cbd5e1'; ctx.beginPath(); ctx.arc(wx, wy, 5, 0, Math.PI * 2); ctx.fill();
         });
         CAR_SPRITE_CACHE.set(key, off);
         return off;
       }
 
-      // Detailed THIRD-PERSON REAR-VIEW SPORTS CAR RENDERER
+      // Detailed THIRD-PERSON REAR-VIEW SPORTS CAR RENDERER (6 Distinct Silhouettes)
       function drawRearCar(ctx, x, y, scale, carId, color, opts = {}) {
         const {
           boosting = false, braking = false, isGhost = false, isPolice = false,
@@ -1858,9 +1875,14 @@
         ctx.rotate(steer * 0.09);
         if (isGhost) ctx.globalAlpha = 0.55;
 
+        const isExotic = carId === 'phantom_r';
+        const isProto = carId === 'syndicate_gt';
+        const isMuscle = carId === 'drift_v8';
+        const isWide = carId === 'turbo_gt' || carId === 'apex_rs';
+
         // Ground shadow
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.beginPath(); ctx.ellipse(0, 22, 54, 13, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, 22, isExotic || isProto ? 58 : 52, 13, 0, 0, Math.PI * 2); ctx.fill();
 
         // Headlight glow spilling onto asphalt ahead
         if (headlights) {
@@ -1871,47 +1893,75 @@
           ctx.beginPath(); ctx.moveTo(-36, -6); ctx.lineTo(-82, -96); ctx.lineTo(82, -96); ctx.lineTo(36, -6); ctx.closePath(); ctx.fill();
         }
 
-        // Wide Rear Tires
+        // Wide Rear Tires (wider stance for exotics & widebody)
+        const tireX = (isExotic || isProto) ? 38 : isWide ? 35 : 31;
+        const tireW = (isExotic || isProto || isWide) ? 16 : 13;
         ctx.fillStyle = '#07080a';
-        ctx.fillRect(-48, 4, 15, 20);
-        ctx.fillRect(33, 4, 15, 20);
+        ctx.fillRect(-tireX - tireW, 3, tireW, 21);
+        ctx.fillRect(tireX, 3, tireW, 21);
 
         // Rear Body Lower Diffuser
-        ctx.fillStyle = '#111419';
-        ctx.fillRect(-38, 10, 76, 11);
+        ctx.fillStyle = '#101318';
+        ctx.fillRect(-(tireX + 4), 10, (tireX + 4) * 2, 11);
         ctx.fillStyle = '#07080a';
         for (let vx = -22; vx <= 22; vx += 11) ctx.fillRect(vx - 2, 12, 4, 9);
 
-        // Main Rear Body Shell (custom silhouette per carId)
+        // Main Rear Body Shell (Distinct Geometry per Model)
         const paint = isPolice ? '#1e293b' : (isGhost ? '#94a3b8' : color);
-        const grad = ctx.createLinearGradient(0, -24, 0, 14);
-        grad.addColorStop(0, paint);
-        grad.addColorStop(0.65, paint);
-        grad.addColorStop(1, '#111318');
+        const grad = ctx.createLinearGradient(0, -25, 0, 14);
+        grad.addColorStop(0, paint); grad.addColorStop(0.65, paint); grad.addColorStop(1, '#111318');
         ctx.fillStyle = grad;
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.strokeStyle = isProto ? '#fbbf24' : 'rgba(248, 250, 252, 0.46)';
         ctx.lineWidth = 1.4;
 
         ctx.beginPath();
-        if (carId === 'phantom_r' || carId === 'syndicate_gt') {
-          ctx.moveTo(-47, 12); ctx.lineTo(-45, -4); ctx.lineTo(-32, -14); ctx.lineTo(-20, -25);
-          ctx.lineTo(20, -25); ctx.lineTo(32, -14); ctx.lineTo(45, -4); ctx.lineTo(47, 12);
-        } else if (carId === 'drift_v8') {
-          ctx.moveTo(-46, 13); ctx.lineTo(-46, -5); ctx.lineTo(-34, -10); ctx.lineTo(-24, -24);
-          ctx.lineTo(24, -24); ctx.lineTo(34, -10); ctx.lineTo(46, -5); ctx.lineTo(46, 13);
+        if (isProto) {
+          // Syndicate GT: Extreme wide prototype haunches + low cockpit dome + roof shark-fin
+          ctx.moveTo(-52, 12); ctx.lineTo(-50, -3); ctx.lineTo(-34, -11); ctx.lineTo(-16, -24);
+          ctx.lineTo(16, -24); ctx.lineTo(34, -11); ctx.lineTo(50, -3); ctx.lineTo(52, 12);
+        } else if (isExotic) {
+          // Phantom-R: Ultra-low wide exotic wedge with side intake pods
+          ctx.moveTo(-51, 12); ctx.lineTo(-49, -4); ctx.lineTo(-36, -12); ctx.lineTo(-19, -20);
+          ctx.lineTo(19, -20); ctx.lineTo(36, -12); ctx.lineTo(49, -4); ctx.lineTo(51, 12);
+        } else if (isMuscle) {
+          // Drift V8: Tall boxy muscular shoulders & deep trunk
+          ctx.moveTo(-46, 13); ctx.lineTo(-47, -8); ctx.lineTo(-34, -12); ctx.lineTo(-24, -26);
+          ctx.lineTo(24, -26); ctx.lineTo(34, -12); ctx.lineTo(47, -8); ctx.lineTo(46, 13);
+        } else if (isWide) {
+          // Turbo GT / Apex RS: Flared fenders + sculpted coupe roofline
+          ctx.moveTo(-48, 12); ctx.lineTo(-47, -4); ctx.lineTo(-33, -12); ctx.lineTo(-21, -24);
+          ctx.lineTo(21, -24); ctx.lineTo(33, -12); ctx.lineTo(47, -4); ctx.lineTo(48, 12);
         } else {
-          ctx.moveTo(-45, 12); ctx.lineTo(-43, -4); ctx.lineTo(-30, -12); ctx.lineTo(-22, -24);
-          ctx.lineTo(22, -24); ctx.lineTo(30, -12); ctx.lineTo(43, -4); ctx.lineTo(45, 12);
+          // Street Coupe: Compact agile tuner silhouette
+          ctx.moveTo(-41, 12); ctx.lineTo(-39, -5); ctx.lineTo(-26, -12); ctx.lineTo(-20, -25);
+          ctx.lineTo(20, -25); ctx.lineTo(26, -12); ctx.lineTo(39, -5); ctx.lineTo(41, 12);
         }
         ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // Model-specific body accents (louvers, stripes, side intakes, engine vents)
+        if (isMuscle || carId === 'turbo_gt') {
+          ctx.fillStyle = 'rgba(15, 18, 24, 0.72)';
+          ctx.fillRect(-10, -11, 7, 21);
+          ctx.fillRect(3, -11, 7, 21);
+        }
+        if (isExotic) {
+          ctx.fillStyle = '#090b0e';
+          ctx.fillRect(-46, -2, 8, 8); ctx.fillRect(38, -2, 8, 8); // Side vents
+          for (let s = -14; s <= 14; s += 7) ctx.fillRect(s - 2, -16, 4, 8); // Engine deck slats
+        }
+        if (isProto) {
+          // Central vertical shark-fin stabilizer
+          ctx.fillStyle = '#0f1218';
+          ctx.strokeStyle = '#f97316';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(-2, -24); ctx.lineTo(0, -34); ctx.lineTo(2, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
 
         // Police Lightbar if Interceptor
         if (isPolice) {
           const flash = Math.sin(time * 18) > 0;
-          ctx.fillStyle = flash ? '#ef4444' : '#3b82f6';
-          ctx.fillRect(-16, -29, 16, 4);
-          ctx.fillStyle = flash ? '#3b82f6' : '#ef4444';
-          ctx.fillRect(0, -29, 16, 4);
+          ctx.fillStyle = flash ? '#ef4444' : '#3b82f6'; ctx.fillRect(-16, -29, 16, 4);
+          ctx.fillStyle = flash ? '#3b82f6' : '#ef4444'; ctx.fillRect(0, -29, 16, 4);
         }
 
         // Rear Windshield
@@ -1919,39 +1969,80 @@
         glass.addColorStop(0, '#07090d'); glass.addColorStop(1, '#293241');
         ctx.fillStyle = glass;
         ctx.beginPath();
-        ctx.moveTo(-19, -22); ctx.lineTo(19, -22); ctx.lineTo(27, -11); ctx.lineTo(-27, -11);
+        ctx.moveTo(-18, -22); ctx.lineTo(18, -22); ctx.lineTo(25, -11); ctx.lineTo(-25, -11);
         ctx.closePath(); ctx.fill();
-
-        // Carbon Rear Wing / Spoiler
-        if (carId !== 'street_coupe') {
-          ctx.fillStyle = '#090b0f';
-          ctx.fillRect(-40, -18, 80, 4);
-          ctx.fillRect(-26, -15, 4, 6);
-          ctx.fillRect(22, -15, 4, 6);
+        if (isMuscle) {
+          ctx.fillStyle = '#111419';
+          [-19, -15, -12].forEach(ly => ctx.fillRect(-20, ly, 40, 1.5)); // Rear window louvers
         }
 
-        // Tail Lights / Brake Lights
+        // Distinct Spoilers & Wings
+        ctx.fillStyle = '#090b0f';
+        if (carId === 'turbo_gt') {
+          ctx.fillRect(-43, -23, 86, 4); ctx.fillRect(-44, -25, 4, 9); ctx.fillRect(40, -25, 4, 9);
+          ctx.fillRect(-24, -20, 4, 9); ctx.fillRect(20, -20, 4, 9);
+        } else if (carId === 'apex_rs') {
+          ctx.fillRect(-44, -21, 88, 3.5); ctx.fillRect(-14, -20, 3, 9); ctx.fillRect(11, -20, 3, 9); // Swan-neck wing
+        } else if (isProto) {
+          ctx.fillRect(-48, -26, 96, 3.5); ctx.fillRect(-42, -19, 84, 3); // Bi-plane dual wing
+          ctx.fillRect(-48, -28, 4, 15); ctx.fillRect(44, -28, 4, 15);
+        } else if (isMuscle) {
+          ctx.fillRect(-38, -13, 76, 3.5); // Ducktail lip
+        } else if (isExotic) {
+          ctx.fillRect(-34, -14, 68, 2.5); // Active aero wing
+        }
+
+        // Distinct Tail Light Signatures per Model
         const tailGlow = braking ? '#ff2a2a' : '#dc2626';
         ctx.fillStyle = tailGlow;
-        ctx.fillRect(-40, -4, 15, 5);
-        ctx.fillRect(25, -4, 15, 5);
+        if (carId === 'street_coupe') {
+          // Classic quad round JDM circles
+          [-32, -23, 23, 32].forEach(lx => { ctx.beginPath(); ctx.arc(lx, -1, 3.6, 0, Math.PI * 2); ctx.fill(); });
+        } else if (carId === 'apex_rs') {
+          // Full-width continuous LED lightbar + F1 center rain light
+          ctx.fillRect(-40, -4, 80, 3.5);
+          ctx.fillStyle = braking ? '#ff2a2a' : '#ef4444'; ctx.fillRect(-2.5, 13, 5, 5);
+        } else if (isMuscle) {
+          // Triple vertical muscle bars (3+3)
+          [-39, -33, -27, 27, 33, 39].forEach(lx => ctx.fillRect(lx - 1.5, -7, 3, 9));
+        } else if (isExotic) {
+          // Aggressive angled Y-blade LEDs
+          ctx.fillRect(-42, -5, 16, 3); ctx.fillRect(-32, -2, 10, 3);
+          ctx.fillRect(26, -5, 16, 3); ctx.fillRect(22, -2, 10, 3);
+        } else if (isProto) {
+          // Twin glowing hypercar blades + orange accent
+          ctx.fillRect(-45, -4, 18, 4); ctx.fillRect(27, -4, 18, 4);
+          ctx.fillStyle = '#fbbf24'; ctx.fillRect(-20, -2, 40, 2);
+        } else {
+          // Turbo GT split twin-bars
+          ctx.fillRect(-41, -6, 15, 2.5); ctx.fillRect(-41, -1, 15, 2.5);
+          ctx.fillRect(26, -6, 15, 2.5); ctx.fillRect(26, -1, 15, 2.5);
+        }
+
         if (braking) {
-          ctx.fillStyle = 'rgba(255, 50, 50, 0.45)';
+          ctx.fillStyle = 'rgba(255, 50, 50, 0.42)';
           ctx.beginPath(); ctx.arc(-32, -1, 14, 0, Math.PI * 2); ctx.arc(32, -1, 14, 0, Math.PI * 2); ctx.fill();
         }
 
-        // Dual / Quad Exhaust Pipes & Nitrous Flames
-        ctx.fillStyle = '#64748b';
-        [[-28, 16], [22, 16]].forEach(([ex, ey]) => ctx.fillRect(ex, ey, 7, 4));
+        // Exhaust Layout & Nitrous Flames
+        let exhaustPts = [[-25, 18], [25, 18]];
+        if (carId === 'street_coupe') exhaustPts = [[24, 18]];
+        else if (carId === 'apex_rs') exhaustPts = [[-30, 18], [-22, 18], [22, 18], [30, 18]];
+        else if (isExotic) exhaustPts = [[-6, 17], [6, 17]];
+        else if (isProto) exhaustPts = [[-10, 17], [-3, 17], [3, 17], [10, 17]];
+
+        ctx.fillStyle = '#94a3b8';
+        exhaustPts.forEach(([ex, ey]) => ctx.fillRect(ex - 3, ey - 2, 6, 4));
+
         if (boosting) {
           const outerCol = flameStyle === 'titanium' ? '#38bdf8' : flameStyle === 'crimson' ? '#ef4444' : '#f97316';
           const innerCol = flameStyle === 'titanium' ? '#e0f2fe' : '#fef08a';
           const flen = 18 + Math.sin(time * 48) * 6;
-          [[-24.5, 18], [25.5, 18]].forEach(([fx, fy]) => {
+          exhaustPts.forEach(([fx, fy]) => {
             ctx.fillStyle = outerCol;
-            ctx.beginPath(); ctx.moveTo(fx - 5, fy); ctx.lineTo(fx, fy + flen); ctx.lineTo(fx + 5, fy); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(fx - 4.5, fy); ctx.lineTo(fx, fy + flen); ctx.lineTo(fx + 4.5, fy); ctx.fill();
             ctx.fillStyle = innerCol;
-            ctx.beginPath(); ctx.moveTo(fx - 2.5, fy); ctx.lineTo(fx, fy + flen * 0.6); ctx.lineTo(fx + 2.5, fy); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(fx - 2, fy); ctx.lineTo(fx, fy + flen * 0.6); ctx.lineTo(fx + 2, fy); ctx.fill();
           });
         }
 
@@ -2601,6 +2692,7 @@
                 overlay.classList.remove('active');
                 state.race.status = 'racing';
                 state.race.startPerf = performance.now();
+                $('typingPromptBox').scrollTop = 0;
                 $('typingInput').disabled = false;
                 if (state.profile.settings.autoFocus) $('typingInput').focus({ preventScroll: true });
                 AUDIO.startEngine();
@@ -3456,16 +3548,27 @@
       function showView(viewId) {
         if (state.activeView === 'race' && viewId !== 'race') RACE_ENGINE.stop();
         state.activeView = viewId;
+        if (viewId === 'race') {
+          document.body.classList.remove('racing-lock');
+          window.scrollTo(0, 0);
+          document.documentElement.scrollTop = 0;
+          document.body.scrollTop = 0;
+        }
         document.body.classList.toggle('racing-lock', viewId === 'race');
         $('appShell').classList.toggle('racing-fullscreen', viewId === 'race');
-        if (viewId === 'race') window.scrollTo(0, 0);
         document.querySelectorAll('.view-section').forEach(el => {
           el.classList.remove('active', 'visible');
         });
         const target = $(`view-${viewId}`);
         if (target) {
           target.classList.add('active');
-          requestAnimationFrame(() => requestAnimationFrame(() => target.classList.add('visible')));
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            target.classList.add('visible');
+            if (viewId === 'race') {
+              $('typingPromptBox').scrollTop = 0;
+              window.scrollTo(0, 0);
+            }
+          }));
         }
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.nav === viewId));
         $('sidebarNav').classList.remove('open');
