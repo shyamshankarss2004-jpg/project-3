@@ -292,7 +292,13 @@ DECLARE
   clean_name text;
   final_name text;
 BEGIN
-  raw_name := COALESCE(NEW.raw_user_meta_data->>'username', split_part(NEW.email, '@', 1), 'Racer');
+  raw_name := COALESCE(
+    NEW.raw_user_meta_data->>'username',
+    NEW.raw_user_meta_data->>'full_name',
+    NEW.raw_user_meta_data->>'name',
+    split_part(NEW.email, '@', 1),
+    'Racer'
+  );
   clean_name := regexp_replace(raw_name, '[^A-Za-z0-9_]', '', 'g');
   IF length(clean_name) < 3 THEN
     clean_name := 'Racer_' || substr(replace(NEW.id::text, '-', ''), 1, 6);
@@ -350,7 +356,14 @@ BEGIN
   END IF;
 
   SELECT * INTO v_user FROM auth.users WHERE id = uid;
-  raw_name := COALESCE(p_preferred_username, v_user.raw_user_meta_data->>'username', split_part(v_user.email, '@', 1), 'Racer');
+  raw_name := COALESCE(
+    p_preferred_username,
+    v_user.raw_user_meta_data->>'username',
+    v_user.raw_user_meta_data->>'full_name',
+    v_user.raw_user_meta_data->>'name',
+    split_part(v_user.email, '@', 1),
+    'Racer'
+  );
   clean_name := regexp_replace(raw_name, '[^A-Za-z0-9_]', '', 'g');
   IF length(clean_name) < 3 THEN
     clean_name := 'Racer_' || substr(replace(uid::text, '-', ''), 1, 6);

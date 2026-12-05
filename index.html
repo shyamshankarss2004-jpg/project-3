@@ -1251,6 +1251,22 @@
         </div>
         <button class="btn btn-primary" style="width:100%;" id="authSubmitBtn" type="submit">Login</button>
       </form>
+      <div id="authOAuthWrap" style="margin-top:14px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+          <div style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></div>
+          <span style="font-size:0.75rem;color:var(--steel-dim);font-family:var(--font-display);letter-spacing:1.5px;">OR INSTANT SIGN-IN</span>
+          <div style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></div>
+        </div>
+        <button class="btn btn-secondary" style="width:100%;background:#1b1f27;border-color:rgba(203,213,225,0.28);" id="authGoogleBtn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.42-.19-2.1H12z"/>
+            <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.42l-3.3-2.56c-.9.61-2.06.97-3.32.97-2.55 0-4.72-1.72-5.49-4.04H3.1v2.64A10 10 0 0 0 12 22z"/>
+            <path fill="#4A90E2" d="M6.51 13.95A6.01 6.01 0 0 1 6.2 12c0-.68.12-1.33.31-1.95V7.41H3.1A10 10 0 0 0 2 12c0 1.61.39 3.14 1.1 4.59l3.41-2.64z"/>
+            <path fill="#FBBC05" d="M12 6.01c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.01 14.7 2 12 2a10 10 0 0 0-8.9 5.41l3.41 2.64c.77-2.32 2.94-4.04 5.49-4.04z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -3317,6 +3333,7 @@
         const hashStr = window.location.hash || '';
         const isRecoveryHash = /type=recovery/i.test(hashStr);
         const isSignupHash = /type=(signup|magiclink)/i.test(hashStr);
+        const isOAuthHash = /access_token=/i.test(hashStr) && !isRecoveryHash && !isSignupHash;
 
         state.sb.auth.onAuthStateChange(async (event, session) => {
           state.user = session?.user || null;
@@ -3333,9 +3350,9 @@
           if (event === 'PASSWORD_RECOVERY') {
             openAuthModal('update_password');
           } else if (event === 'SIGNED_IN') {
-            if (isSignupHash && window.location.hash) {
+            if ((isSignupHash || isOAuthHash) && window.location.hash) {
               history.replaceState(null, '', window.location.pathname);
-              toast('Email verified! Driver profile synced.', 'success');
+              toast(isOAuthHash ? 'Signed in with Google!' : 'Email verified! Driver profile synced.', 'success');
             }
             if (authMode !== 'update_password' && $('authModal').classList.contains('active')) {
               $('authModal').classList.remove('active');
@@ -3353,9 +3370,9 @@
           renderMultiplayerGate();
           if (isRecoveryHash && state.user) {
             openAuthModal('update_password');
-          } else if (isSignupHash && state.user && window.location.hash) {
+          } else if ((isSignupHash || isOAuthHash) && state.user && window.location.hash) {
             history.replaceState(null, '', window.location.pathname);
-            toast('Email verified! Driver profile synced.', 'success');
+            toast(isOAuthHash ? 'Signed in with Google!' : 'Email verified! Driver profile synced.', 'success');
           }
         }).catch(() => { $('mpStatusBadge').textContent = 'Connection Error'; });
       }
@@ -3363,7 +3380,8 @@
       async function loadCloudProfile() {
         if (!state.sb || !state.user) return;
         const uid = state.user.id;
-        const fallbackName = (state.user.user_metadata?.username || state.user.email?.split('@')[0] || 'Driver').replace(/[^A-Za-z0-9_]/g, '').slice(0, 18) || 'Driver';
+        const metaName = state.user.user_metadata?.username || state.user.user_metadata?.full_name || state.user.user_metadata?.name || state.user.email?.split('@')[0] || 'Driver';
+        const fallbackName = metaName.replace(/[^A-Za-z0-9_]/g, '').slice(0, 18) || 'Driver';
 
         try {
           let [profRes, statsRes, carsRes, achRes, friendsRes, histRes] = await Promise.all([
@@ -3943,6 +3961,7 @@
         $('authEmailGroup').style.display = isUpdate ? 'none' : 'block';
         $('authPasswordGroup').style.display = (mode === 'reset' || isUpdate) ? 'none' : 'block';
         $('authNewPasswordGroup').style.display = isUpdate ? 'block' : 'none';
+        $('authOAuthWrap').style.display = (mode === 'login' || mode === 'signup') ? 'block' : 'none';
         $('authForgotBtn').style.display = mode === 'login' ? 'inline-block' : 'none';
         $('authSubtitle').textContent = isUpdate
           ? 'Enter a new password for your TypeRush Driver License.'
@@ -4105,6 +4124,27 @@
         $('authTabLogin').addEventListener('click', () => openAuthModal('login'));
         $('authTabSignup').addEventListener('click', () => openAuthModal('signup'));
         $('authForgotBtn').addEventListener('click', () => openAuthModal('reset'));
+        $('authGoogleBtn').addEventListener('click', async () => {
+          if (!state.sb) return toast('Supabase client unavailable.', 'error');
+          const btn = $('authGoogleBtn'), errEl = $('authErrorMsg');
+          errEl.style.display = 'none';
+          btn.disabled = true;
+          btn.querySelector('span').textContent = 'Connecting to Google...';
+          try {
+            const { error } = await state.sb.auth.signInWithOAuth({
+              provider: 'google',
+              options: { redirectTo: window.location.origin + window.location.pathname },
+            });
+            if (error) throw error;
+          } catch (err) {
+            errEl.textContent = /not enabled/i.test(err?.message || '')
+              ? 'Google Sign-In is not enabled yet in Supabase Dashboard → Authentication → Providers → Google.'
+              : (err?.message || 'Google Sign-In failed.');
+            errEl.style.display = 'block';
+            btn.disabled = false;
+            btn.querySelector('span').textContent = 'Continue with Google';
+          }
+        });
         $('authTogglePwdBtn').addEventListener('click', () => {
           const pwd = $('authPassword');
           pwd.type = pwd.type === 'password' ? 'text' : 'password';
