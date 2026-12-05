@@ -902,6 +902,7 @@
                   <button class="btn btn-primary" id="lobbyStartBtn" type="button" style="display:none;">🏁 Start Race</button>
                   <button class="btn btn-danger" id="lobbyLeaveBtn" type="button">Leave Room</button>
                 </div>
+                <div id="lobbyStartHint" style="font-size:0.84rem;color:var(--steel-muted);margin-top:8px;"></div>
               </div>
               <div>
                 <h4 class="form-label" style="margin-bottom:8px;">Meet Radio Chat</h4>
@@ -1548,12 +1549,12 @@
       };
 
       const state = {
-        sb: null, user: null, accessToken: null,
+        sb: null, user: null, accessToken: null, schemaWarningShown: false,
         profile: structuredClone(DEFAULT_LOCAL_PROFILE),
         friends: [], activeView: 'home',
         playConfig: { mode: 'classic', track: 'downtown_city', difficulty: 'medium', weather: 'rain', category: 'general', duration: 60, customText: '' },
         lbScope: 'global', lbMetric: 'best_wpm',
-        mp: { room: null, players: [], channel: null, onlineIds: new Set(), lastRaceBroadcast: 0, lastSentSig: '', starting: false },
+        mp: { room: null, players: [], channel: null, pollTimer: null, onlineIds: new Set(), lastRaceBroadcast: 0, lastSentSig: '', starting: false },
         garageIndex: 0, garagePreviewCar: 'street_coupe', garageNitroDemoTimer: 0,
         race: null, lastRaceConfig: null, lastWeakKeys: [],
       };
@@ -3033,7 +3034,11 @@
                 state.mp.lastRaceBroadcast = now;
                 state.mp.channel.send({
                   type: 'broadcast', event: 'telemetry',
-                  payload: { user_id: me.id, progress: Math.round(me.progress * 100) / 100, speed: Math.round(me.speed), wpm: me.wpm, accuracy: me.accuracy, boosting: me.boosting, finished: me.finished },
+                  payload: {
+                    user_id: me.id, username: me.name, carId: me.carId, carColor: me.color,
+                    progress: Math.round(me.progress * 100) / 100, speed: Math.round(me.speed),
+                    wpm: me.wpm, accuracy: me.accuracy, boosting: me.boosting, finished: me.finished,
+                  },
                 });
               }
             }
@@ -3353,6 +3358,7 @@
           } else if (initialHandled || event === 'SIGNED_OUT') {
             state.profile = loadLocalProfile();
             state.friends = [];
+            state.schemaWarningShown = false;
           }
           initialHandled = true;
           syncAllUi();
@@ -3435,11 +3441,12 @@
             state.friends = (friendsRes.data || []).map(f => ({ id: f.friend_id, username: f.profiles?.username || 'Racer', level: f.profiles?.level || 1 }));
             applySettingsToDom();
           } else {
-            // Schema not run yet or profile missing: still reflect signed-in driver alias cleanly
+            // Schema not run yet or table grants missing: still reflect signed-in driver alias cleanly
             const local = loadLocalProfile();
             state.profile = { ...local, username: fallbackName };
-            if (profRes.error) {
-              toast('Signed in! Run supabase_schema.sql in Supabase SQL Editor to enable cloud stats & multiplayer.', 'info');
+            if (profRes.error && !state.schemaWarningShown) {
+              state.schemaWarningShown = true;
+              toast('Signed in! Run the latest supabase_schema.sql in Supabase SQL Editor to enable cloud stats & multiplayer.', 'info');
             }
           }
         } catch {
@@ -3482,7 +3489,13 @@
         $('mpAuthGate').style.display = loggedIn ? 'none' : 'block';
         $('mpHub').style.display = loggedIn ? 'block' : 'none';
         $('mpStatusBadge').textContent = loggedIn ? 'Online • Realtime Ready' : 'Sign In Required';
-        if (loggedIn && state.activeView === 'multiplayer' && !state.mp.room) refreshPublicRooms();
+        const inRoom = loggedIn && !!state.mp.room;
+        $('mpMatchSetup').style.display = inRoom ? 'none' : 'block';
+        $('mpLobbyPanel').style.display = inRoom ? 'block' : 'none';
+        if (loggedIn && state.activeView === 'multiplayer') {
+          if (inRoom) fetchRoomState();
+          else refreshPublicRooms();
+        }
       }
 
       async function refreshPublicRooms() {
@@ -3494,9 +3507,15 @@
           .eq('is_private', false).eq('status', 'waiting').gte('created_at', cutoff)
           .order('created_at', { ascending: false }).limit(10);
 
-        if (error) { $('publicRoomsList').textContent = 'Could not load lobbies.'; return; }
-        if (!data || !data.length) { $('publicRoomsList').innerHTML = '<p style="color:var(--steel-dim)">No open lobbies right now. Click "Find Quick Match" to open one!</p>'; return; }
-        $('publicRoomsList').innerHTML = data.map((rm) => {
+        if (error) {
+          $('publicRoomsList').textContent = (error.code === '42501' || /permission denied/i.test(error.message || ''))
+            ? 'Database permissions need updating — run the latest supabase_schema.sql in Supabase SQL Editor.'
+            : 'Could not load lobbies.';
+          return;
+        }
+        const activeRooms = (data || []).filter(rm => (rm.room_players?.[0]?.count || 0) > 0);
+        if (!activeRooms.length) { $('publicRoomsList').innerHTML = '<p style="color:var(--steel-dim)">No open lobbies right now. Click "Find Quick Match" to open one!</p>'; return; }
+        $('publicRoomsList').innerHTML = activeRooms.map((rm) => {
           const count = rm.room_players?.[0]?.count || 1, tName = TRACKS.find(t => t.id === rm.track)?.name || rm.track;
           return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border-steel);border-radius:4px;margin-bottom:8px;">
             <div><strong>${escapeHtml(tName)}</strong> • <span class="badge badge-orange">${escapeHtml(rm.difficulty)}</span>
@@ -3550,12 +3569,21 @@
         });
         ch.on('presence', { event: 'sync' }, () => { state.mp.onlineIds = new Set(Object.keys(ch.presenceState())); renderLobbyPlayers(); });
         ch.on('broadcast', { event: 'chat' }, ({ payload }) => appendLobbyChat(payload.username, payload.text));
-        ch.on('broadcast', { event: 'race_start' }, ({ payload }) => { if (!state.mp.starting) launchMultiplayerRace(payload.race_id, payload.text_content, payload.goAt); });
-        ch.on('broadcast', { event: 'rematch' }, () => { state.mp.starting = false; fetchRoomState(); showView('multiplayer'); toast('Host triggered a rematch!', 'info'); });
+        ch.on('broadcast', { event: 'race_start' }, ({ payload }) => { if (!state.mp.starting) launchMultiplayerRace(payload.race_id, payload.text_content, payload.goAt, payload.players); });
+        ch.on('broadcast', { event: 'rematch' }, () => { state.race = null; state.mp.starting = false; fetchRoomState(); showView('multiplayer'); toast('Host triggered a rematch!', 'info'); });
         ch.on('broadcast', { event: 'telemetry' }, ({ payload }) => {
           const r = state.race;
           if (!r || !r.isMultiplayer || !payload || payload.user_id === state.user.id) return;
-          const peer = r.racers.find(x => x.id === payload.user_id);
+          let peer = r.racers.find(x => x.id === payload.user_id);
+          if (!peer && payload.username) {
+            const laneSlots = [0.22, -0.58, 0.58, -0.22, 0.42, -0.42, 0.0];
+            peer = {
+              id: payload.user_id, name: payload.username, carId: payload.carId || 'street_coupe', color: payload.carColor || '#cbd5e1',
+              isMe: false, isAi: false, isGhost: false, progress: 0, targetProgress: 0, distanceM: 0, speed: 0, boosting: false,
+              laneOffset: laneSlots[(r.racers.length - 1) % laneSlots.length], wpm: 0, accuracy: 100, finished: false, finishTimeMs: null,
+            };
+            r.racers.push(peer);
+          }
           if (peer) {
             peer.targetProgress = payload.progress; peer.speed = payload.speed; peer.wpm = payload.wpm; peer.accuracy = payload.accuracy; peer.boosting = payload.boosting;
             if (payload.finished && !peer.finished) {
@@ -3569,6 +3597,9 @@
         });
         await ch.subscribe(async (status) => { if (status === 'SUBSCRIBED') await ch.track({ username: state.profile.username, online_at: Date.now() }); });
         state.mp.channel = ch;
+        state.mp.pollTimer = setInterval(() => {
+          if (state.mp.room && state.activeView === 'multiplayer') fetchRoomState();
+        }, 2500);
       }
 
       async function fetchRoomState() {
@@ -3577,9 +3608,25 @@
           state.sb.from('rooms').select('*').eq('id', state.mp.room.id).maybeSingle(),
           state.sb.from('room_players').select('*').eq('room_id', state.mp.room.id).order('joined_at', { ascending: true }),
         ]);
-        if (roomRes.data) state.mp.room = roomRes.data;
-        if (playersRes.data) state.mp.players = playersRes.data;
+        const err = roomRes.error || playersRes.error;
+        if (err) {
+          if (!state.schemaWarningShown && (err.code === '42501' || /permission denied/i.test(err.message || ''))) {
+            state.schemaWarningShown = true;
+            toast('Multiplayer tables lack SELECT grants — run the latest supabase_schema.sql in Supabase SQL Editor.', 'error');
+          }
+          return;
+        }
+        if (!roomRes.data || roomRes.data.status === 'abandoned') {
+          toast('Room was closed or expired.', 'info');
+          await leaveMpRoom();
+          return;
+        }
+        state.mp.room = roomRes.data;
+        state.mp.players = playersRes.data || [];
         renderLobbyPlayers();
+        if (state.mp.room.status === 'racing' && !state.mp.starting && state.activeView === 'multiplayer') {
+          launchMultiplayerRace(state.mp.room.race_id, state.mp.room.text_content);
+        }
       }
 
       function renderLobbyPlayers() {
@@ -3591,6 +3638,11 @@
         const isHost = room.host_id === state.user?.id;
         $('lobbyStartBtn').style.display = isHost ? 'inline-flex' : 'none';
         $('lobbyStartBtn').disabled = players.length < 2;
+        $('lobbyStartHint').textContent = isHost
+          ? (players.length < 2
+            ? 'Waiting for at least 1 more racer to join (share the invite code or open a 2nd browser/incognito with another account).'
+            : 'Lineup ready! Click Start Race to launch all drivers.')
+          : 'Waiting for the room host to launch the race...';
         const meInRoom = players.find(p => p.user_id === state.user?.id);
         $('lobbyReadyBtn').textContent = meInRoom?.is_ready ? '✓ Ready!' : 'Mark Ready';
         $('lobbyPlayersList').innerHTML = players.map((p) => {
@@ -3622,22 +3674,28 @@
 
       async function hostStartRoomRace() {
         if (!state.mp.room || !state.user) return;
+        await fetchRoomState();
+        if (state.mp.players.length < 2) return toast('At least 2 players are needed to start a multiplayer race.', 'error');
         const { data: raceId, error } = await state.sb.rpc('start_room_race', { p_room_id: state.mp.room.id });
         if (error) return toast(error.message, 'error');
         const goAt = Date.now() + 3200;
-        state.mp.channel?.send({ type: 'broadcast', event: 'race_start', payload: { race_id: raceId, text_content: state.mp.room.text_content, goAt } });
-        launchMultiplayerRace(raceId, state.mp.room.text_content, goAt);
+        state.mp.channel?.send({
+          type: 'broadcast', event: 'race_start',
+          payload: { race_id: raceId, text_content: state.mp.room.text_content, goAt, players: state.mp.players },
+        });
+        launchMultiplayerRace(raceId, state.mp.room.text_content, goAt, state.mp.players);
       }
 
-      function launchMultiplayerRace(raceId, sharedText, goAt) {
+      function launchMultiplayerRace(raceId, sharedText, goAt, playersOverride) {
         if (state.mp.starting) return;
         state.mp.starting = true;
         const room = state.mp.room; if (!room) return;
+        const lineup = (Array.isArray(playersOverride) && playersOverride.length) ? playersOverride : state.mp.players;
         const cfg = {
           mode: 'classic', trackId: room.track, difficulty: room.difficulty,
           weather: TRACKS.find(t => t.id === room.track)?.defaultWeather || 'clear',
           category: room.category, isMultiplayer: true, raceId, goAt,
-          textContent: sharedText || room.text_content, mpPlayers: state.mp.players,
+          textContent: sharedText || room.text_content, mpPlayers: lineup,
         };
         state.lastRaceConfig = cfg;
         RACE_ENGINE.start(cfg);
@@ -3647,12 +3705,13 @@
         const roomId = state.mp.room?.id;
         await cleanupMpChannel();
         if (roomId && state.sb && state.user) await state.sb.rpc('leave_room', { p_room_id: roomId }).catch(() => {});
-        state.mp.room = null; state.mp.players = [];
+        state.mp.room = null; state.mp.players = []; state.mp.starting = false;
         $('mpLobbyPanel').style.display = 'none'; $('mpMatchSetup').style.display = 'block';
         refreshPublicRooms();
       }
 
       async function cleanupMpChannel() {
+        if (state.mp.pollTimer) { clearInterval(state.mp.pollTimer); state.mp.pollTimer = null; }
         if (state.mp.channel && state.sb) { try { await state.sb.removeChannel(state.mp.channel); } catch {} state.mp.channel = null; }
         state.mp.onlineIds.clear();
       }
@@ -3691,7 +3750,10 @@
         if (AUDIO.unlocked) AUDIO.transitionMusic(AUDIO.desiredSceneForView(viewId));
         if (viewId === 'career') renderCareer();
         if (viewId === 'leaderboard') loadLeaderboard();
-        if (viewId === 'multiplayer') { if (state.mp.room && state.race?.status === 'finished') leaveMpRoom(); renderMultiplayerGate(); }
+        if (viewId === 'multiplayer') {
+          if (state.race?.status === 'finished') state.race = null;
+          renderMultiplayerGate();
+        }
         if (viewId === 'garage') { renderGarage(); startGarageLoop(); }
         if (viewId === 'profile') renderProfile();
       }
@@ -3924,9 +3986,9 @@
 
         const isMpHost = r.isMultiplayer && state.mp.room && state.mp.room.host_id === state.user?.id;
         const primaryBtn = $('resPrimaryActionBtn');
-        if (r.isMultiplayer) {
-          primaryBtn.style.display = isMpHost ? 'inline-flex' : 'none';
-          primaryBtn.textContent = '↻ Rematch in Room';
+        if (r.isMultiplayer && state.mp.room) {
+          primaryBtn.style.display = 'inline-flex';
+          primaryBtn.textContent = isMpHost ? '↻ Rematch in Room' : '↩ Return to Room Lobby';
         } else {
           primaryBtn.style.display = 'inline-flex';
           primaryBtn.textContent = '↻ Race Again';
@@ -4061,11 +4123,16 @@
         $('resPrimaryActionBtn').addEventListener('click', async () => {
           AUDIO.playUiClick();
           if (state.race?.isMultiplayer && state.mp.room && state.sb) {
-            const { error } = await state.sb.rpc('rematch_room', { p_room_id: state.mp.room.id, p_text_content: buildRaceText(state.mp.room.category, state.mp.room.difficulty) });
-            if (error) return toast(error.message, 'error');
+            const isHost = state.mp.room.host_id === state.user?.id;
+            if (isHost) {
+              const { error } = await state.sb.rpc('rematch_room', { p_room_id: state.mp.room.id, p_text_content: buildRaceText(state.mp.room.category, state.mp.room.difficulty) });
+              if (error) return toast(error.message, 'error');
+              state.mp.channel?.send({ type: 'broadcast', event: 'rematch', payload: {} });
+            }
+            state.race = null;
             state.mp.starting = false;
-            state.mp.channel?.send({ type: 'broadcast', event: 'rematch', payload: {} });
-            await fetchRoomState(); showView('multiplayer');
+            await fetchRoomState();
+            showView('multiplayer');
           } else if (state.lastRaceConfig && !state.lastRaceConfig.isMultiplayer) {
             RACE_ENGINE.start(state.lastRaceConfig);
           } else showView('play');

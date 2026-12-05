@@ -200,6 +200,13 @@ ALTER TABLE public.room_players ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.races ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.race_players ENABLE ROW LEVEL SECURITY;
 
+-- Explicit Schema, Table & Delete Grants for Supabase PostgREST roles (anon / authenticated)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON public.profiles, public.player_stats, public.achievements, public.user_achievements TO anon, authenticated;
+GRANT SELECT ON public.unlocked_cars, public.friends, public.rooms, public.room_players, public.races, public.race_players TO authenticated;
+REVOKE ALL ON public.unlocked_cars, public.friends, public.rooms, public.room_players, public.races, public.race_players FROM anon;
+GRANT DELETE ON public.friends TO authenticated;
+
 -- Profiles: public read (no PII), owner can update ONLY settings directly; all rewards/cars via RPC
 DROP POLICY IF EXISTS "profiles_select_all" ON public.profiles;
 CREATE POLICY "profiles_select_all" ON public.profiles
@@ -634,19 +641,26 @@ BEGIN
     RAISE EXCEPTION 'Profile not found';
   END IF;
 
-  -- Mark stale waiting rooms older than 20 minutes as abandoned
-  UPDATE public.rooms
+  -- Mark stale or orphaned waiting rooms as abandoned
+  UPDATE public.rooms r
   SET status = 'abandoned'
-  WHERE status = 'waiting' AND created_at < now() - interval '20 minutes';
+  WHERE r.status = 'waiting'
+    AND (
+      r.created_at < now() - interval '20 minutes'
+      OR (
+        r.created_at < now() - interval '1 minute'
+        AND NOT EXISTS (SELECT 1 FROM public.room_players rp WHERE rp.room_id = r.id)
+      )
+    );
 
   DELETE FROM public.room_players WHERE user_id = uid;
 
-  -- Look for an open public waiting room with available slots
+  -- Look for an active open public waiting room with available slots
   SELECT r.* INTO v_room
   FROM public.rooms r
   WHERE r.is_private = false
     AND r.status = 'waiting'
-    AND (SELECT count(*) FROM public.room_players rp WHERE rp.room_id = r.id) < r.max_players
+    AND (SELECT count(*) FROM public.room_players rp WHERE rp.room_id = r.id) BETWEEN 1 AND (r.max_players - 1)
   ORDER BY r.created_at ASC
   LIMIT 1
   FOR UPDATE SKIP LOCKED;
