@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS public.rooms (
   text_content text NOT NULL,
   is_private boolean NOT NULL DEFAULT true,
   max_players integer NOT NULL DEFAULT 8 CHECK (max_players BETWEEN 2 AND 8),
-  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'countdown', 'racing', 'finished', 'abandoned')),
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'racing', 'finished', 'abandoned')),
   race_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   started_at timestamptz,
@@ -350,7 +350,7 @@ BEGIN
     FOR i IN 1..6 LOOP
       code_out := code_out || substr(chars, 1 + floor(random() * length(chars))::integer, 1);
     END LOOP;
-    EXIT WHEN NOT EXISTS (SELECT 1 FROM public.rooms WHERE code = code_out AND status IN ('waiting', 'countdown', 'racing'));
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM public.rooms WHERE code = code_out AND status IN ('waiting', 'racing'));
   END LOOP;
   RETURN code_out;
 END;
