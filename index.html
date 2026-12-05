@@ -1206,8 +1206,8 @@
     <div class="modal-card">
       <button class="modal-close" id="closeAuthModalBtn" type="button">&times;</button>
       <h2 style="font-family:var(--font-display);letter-spacing:1.5px;margin-bottom:4px;">DRIVER LICENSE</h2>
-      <p style="color:var(--steel-muted);font-size:0.92rem;margin-bottom:14px;">Sync garage, career progress, rankings, and online street meets.</p>
-      <div class="tab-row">
+      <p id="authSubtitle" style="color:var(--steel-muted);font-size:0.92rem;margin-bottom:14px;">Sync garage, career progress, rankings, and online street meets.</p>
+      <div class="tab-row" id="authTabsRow">
         <button class="tab-pill active" id="authTabLogin" type="button">Login</button>
         <button class="tab-pill" id="authTabSignup" type="button">Sign Up</button>
       </div>
@@ -1217,7 +1217,7 @@
           <input class="input" id="authUsername" autocomplete="username" placeholder="ApexDriver99" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" />
           <span style="font-size:0.78rem;color:var(--steel-dim);">3–20 characters: letters, numbers, underscores only.</span>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="authEmailGroup">
           <label class="form-label" for="authEmail">Email Address</label>
           <input class="input" id="authEmail" type="email" autocomplete="email" required placeholder="driver@typerush.gg" />
         </div>
@@ -1229,6 +1229,19 @@
           <div style="position:relative;display:flex;align-items:center;">
             <input class="input" id="authPassword" type="password" autocomplete="current-password" required minlength="6" placeholder="Minimum 6 characters" style="padding-right:42px;" />
             <button type="button" id="authTogglePwdBtn" title="Show/Hide Password" style="position:absolute;right:8px;background:none;border:none;color:var(--steel-muted);cursor:pointer;font-size:1rem;padding:4px;">👁</button>
+          </div>
+        </div>
+        <div id="authNewPasswordGroup" style="display:none;">
+          <div class="form-group">
+            <label class="form-label" for="authNewPassword">New Password</label>
+            <div style="position:relative;display:flex;align-items:center;">
+              <input class="input" id="authNewPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Minimum 6 characters" style="padding-right:42px;" />
+              <button type="button" id="authToggleNewPwdBtn" title="Show/Hide Password" style="position:absolute;right:8px;background:none;border:none;color:var(--steel-muted);cursor:pointer;font-size:1rem;padding:4px;">👁</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="authConfirmPassword">Confirm New Password</label>
+            <input class="input" id="authConfirmPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Repeat new password" />
           </div>
         </div>
         <div id="authErrorMsg" style="display:none;padding:9px 11px;border-radius:4px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;font-size:0.88rem;margin-bottom:10px;"></div>
@@ -3299,6 +3312,8 @@
         state.sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
 
         let initialHandled = false;
+        const isRecoveryHash = /type=recovery/i.test(window.location.hash || '');
+
         state.sb.auth.onAuthStateChange(async (event, session) => {
           state.user = session?.user || null;
           state.accessToken = session?.access_token || null;
@@ -3311,6 +3326,9 @@
           initialHandled = true;
           syncAllUi();
           renderMultiplayerGate();
+          if (event === 'PASSWORD_RECOVERY') {
+            openAuthModal('update_password');
+          }
         });
 
         state.sb.auth.getSession().then(async ({ data }) => {
@@ -3321,6 +3339,9 @@
           if (state.user) await loadCloudProfile();
           syncAllUi();
           renderMultiplayerGate();
+          if (isRecoveryHash && state.user) {
+            openAuthModal('update_password');
+          }
         }).catch(() => { $('mpStatusBadge').textContent = 'Connection Error'; });
       }
 
@@ -3899,18 +3920,25 @@
       let authMode = 'login';
       function openAuthModal(mode = 'login') {
         authMode = mode;
+        const isUpdate = mode === 'update_password';
+        $('authTabsRow').style.display = isUpdate ? 'none' : 'flex';
         $('authTabLogin').classList.toggle('active', mode === 'login');
         $('authTabSignup').classList.toggle('active', mode === 'signup');
         $('authUsernameGroup').style.display = mode === 'signup' ? 'block' : 'none';
-        $('authPasswordGroup').style.display = mode === 'reset' ? 'none' : 'block';
+        $('authEmailGroup').style.display = isUpdate ? 'none' : 'block';
+        $('authPasswordGroup').style.display = (mode === 'reset' || isUpdate) ? 'none' : 'block';
+        $('authNewPasswordGroup').style.display = isUpdate ? 'block' : 'none';
         $('authForgotBtn').style.display = mode === 'login' ? 'inline-block' : 'none';
+        $('authSubtitle').textContent = isUpdate
+          ? 'Enter a new password for your TypeRush Driver License.'
+          : 'Sync garage, career progress, rankings, and online street meets.';
         $('authPassword').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
-        $('authSubmitBtn').textContent = mode === 'login' ? 'Login' : mode === 'signup' ? 'Create Driver License' : 'Send Password Reset Email';
+        $('authSubmitBtn').textContent = mode === 'login' ? 'Login' : mode === 'signup' ? 'Create Driver License' : isUpdate ? 'Update Password' : 'Send Password Reset Email';
         $('authErrorMsg').style.display = 'none';
         $('authInfoBox').style.display = 'none';
         $('authResendBtn').style.display = 'none';
         $('authModal').classList.add('active');
-        setTimeout(() => (mode === 'signup' ? $('authUsername') : $('authEmail')).focus(), 60);
+        setTimeout(() => (isUpdate ? $('authNewPassword') : mode === 'signup' ? $('authUsername') : $('authEmail')).focus(), 60);
       }
 
       function formatAuthError(err) {
@@ -4066,6 +4094,10 @@
           const pwd = $('authPassword');
           pwd.type = pwd.type === 'password' ? 'text' : 'password';
         });
+        $('authToggleNewPwdBtn').addEventListener('click', () => {
+          const pwd = $('authNewPassword');
+          pwd.type = pwd.type === 'password' ? 'text' : 'password';
+        });
         $('authResendBtn').addEventListener('click', async () => {
           const email = $('authEmail').value.trim();
           if (!email || !state.sb) return;
@@ -4082,32 +4114,57 @@
           const email = $('authEmail').value.trim();
           const password = $('authPassword').value;
           const username = $('authUsername').value.trim();
+          const newPwd = $('authNewPassword').value;
+          const confirmPwd = $('authConfirmPassword').value;
           const errEl = $('authErrorMsg'), infoBox = $('authInfoBox'), infoText = $('authInfoText');
           errEl.style.display = 'none';
           infoBox.style.display = 'none';
           $('authResendBtn').style.display = 'none';
 
-          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            errEl.textContent = 'Please enter a valid email address.';
-            errEl.style.display = 'block';
-            return $('authEmail').focus();
-          }
-
-          if (authMode !== 'reset' && password.length < 6) {
-            errEl.textContent = 'Password must be at least 6 characters.';
-            errEl.style.display = 'block';
-            return $('authPassword').focus();
+          if (authMode === 'update_password') {
+            if (newPwd.length < 6) {
+              errEl.textContent = 'New password must be at least 6 characters.';
+              errEl.style.display = 'block';
+              return $('authNewPassword').focus();
+            }
+            if (newPwd !== confirmPwd) {
+              errEl.textContent = 'Passwords do not match.';
+              errEl.style.display = 'block';
+              return $('authConfirmPassword').focus();
+            }
+          } else {
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              errEl.textContent = 'Please enter a valid email address.';
+              errEl.style.display = 'block';
+              return $('authEmail').focus();
+            }
+            if (authMode !== 'reset' && password.length < 6) {
+              errEl.textContent = 'Password must be at least 6 characters.';
+              errEl.style.display = 'block';
+              return $('authPassword').focus();
+            }
           }
 
           $('authSubmitBtn').disabled = true;
           const origBtnText = $('authSubmitBtn').textContent;
-          $('authSubmitBtn').textContent = authMode === 'login' ? 'Signing In...' : authMode === 'signup' ? 'Creating License...' : 'Sending Email...';
+          $('authSubmitBtn').textContent = authMode === 'login' ? 'Signing In...' : authMode === 'signup' ? 'Creating License...' : authMode === 'update_password' ? 'Updating...' : 'Sending Email...';
 
           try {
-            if (authMode === 'reset') {
-              const { error } = await state.sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+            if (authMode === 'update_password') {
+              const { error } = await state.sb.auth.updateUser({ password: newPwd });
               if (error) throw error;
-              infoText.textContent = `Password reset link sent to ${email}. Check your inbox.`;
+              if (window.location.hash || window.location.search.includes('code=')) {
+                history.replaceState(null, '', window.location.pathname);
+              }
+              $('authNewPassword').value = '';
+              $('authConfirmPassword').value = '';
+              $('authModal').classList.remove('active');
+              toast('Password updated! You are signed in.', 'success');
+            } else if (authMode === 'reset') {
+              const redirectTarget = window.location.origin + window.location.pathname;
+              const { error } = await state.sb.auth.resetPasswordForEmail(email, { redirectTo: redirectTarget });
+              if (error) throw error;
+              infoText.textContent = `Password reset link sent to ${email}. Click the link in your email to set a new password.`;
               infoBox.style.display = 'block';
             } else if (authMode === 'signup') {
               if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
