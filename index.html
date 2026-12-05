@@ -1504,7 +1504,7 @@
         friends: [], activeView: 'home',
         playConfig: { mode: 'classic', track: 'downtown_city', difficulty: 'medium', weather: 'rain', category: 'general', duration: 60, customText: '' },
         lbScope: 'global', lbMetric: 'best_wpm',
-        mp: { room: null, players: [], channel: null, pollTimer: null, onlineIds: new Set(), lastRaceBroadcast: 0, lastSentSig: '', starting: false },
+        mp: { room: null, players: [], channel: null, pollTimer: null, onlineIds: new Set(), completedRaceIds: new Set(), selfTabCount: 1, lastRaceBroadcast: 0, lastSentSig: '', starting: false },
         garageIndex: 0, garagePreviewCar: 'street_coupe', garageNitroDemoTimer: 0,
         race: null, lastRaceConfig: null, lastWeakKeys: [],
       };
@@ -3178,6 +3178,7 @@
           });
 
           if (r.isMultiplayer && state.mp.channel) {
+            if (r.raceId) state.mp.completedRaceIds.add(r.raceId);
             state.mp.channel.send({
               type: 'broadcast', event: 'telemetry',
               payload: { user_id: me.id, progress: 100, speed: 0, wpm: finalWpm, accuracy: finalAcc, boosting: false, finished: true, finishTimeMs: finalMs },
@@ -3503,16 +3504,27 @@
         await fetchRoomState();
 
         const ch = state.sb.channel(`room:${room.id}`, { config: { presence: { key: state.user.id }, broadcast: { self: true } } });
+        state.mp.channel = ch;
         ch.on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_id=eq.${room.id}` }, () => fetchRoomState());
         ch.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${room.id}` }, (payload) => {
           if (payload.new) {
             state.mp.room = payload.new;
-            if (payload.new.status === 'racing' && !state.mp.starting && state.activeView !== 'race') launchMultiplayerRace(payload.new.race_id, payload.new.text_content);
-            else if (payload.new.status === 'waiting') { state.mp.starting = false; fetchRoomState(); }
+            if (payload.new.status === 'racing' && !state.mp.starting && !state.mp.completedRaceIds.has(payload.new.race_id) && state.activeView !== 'race') {
+              launchMultiplayerRace(payload.new.race_id, payload.new.text_content);
+            } else if (payload.new.status === 'waiting') {
+              state.mp.starting = false;
+              fetchRoomState();
+            }
           }
         });
-        ch.on('presence', { event: 'sync' }, () => { state.mp.onlineIds = new Set(Object.keys(ch.presenceState())); renderLobbyPlayers(); });
+        ch.on('presence', { event: 'sync' }, () => {
+          const ps = ch.presenceState();
+          state.mp.onlineIds = new Set(Object.keys(ps));
+          state.mp.selfTabCount = (ps[state.user.id] || []).length;
+          renderLobbyPlayers();
+        });
         ch.on('broadcast', { event: 'chat' }, ({ payload }) => appendLobbyChat(payload.username, payload.text));
+        ch.on('broadcast', { event: 'player_left' }, () => fetchRoomState());
         ch.on('broadcast', { event: 'race_start' }, ({ payload }) => { if (!state.mp.starting) launchMultiplayerRace(payload.race_id, payload.text_content, payload.goAt, payload.players); });
         ch.on('broadcast', { event: 'rematch' }, () => { state.race = null; state.mp.starting = false; fetchRoomState(); showView('multiplayer'); toast('Host triggered a rematch!', 'info'); });
         ch.on('broadcast', { event: 'telemetry' }, ({ payload }) => {
@@ -3539,8 +3551,7 @@
             }
           }
         });
-        await ch.subscribe(async (status) => { if (status === 'SUBSCRIBED') await ch.track({ username: state.profile.username, online_at: Date.now() }); });
-        state.mp.channel = ch;
+        ch.subscribe(async (status) => { if (status === 'SUBSCRIBED') await ch.track({ username: state.profile.username, online_at: Date.now() }); });
         state.mp.pollTimer = setInterval(() => {
           if (state.mp.room && state.activeView === 'multiplayer') fetchRoomState();
         }, 2500);
@@ -3568,7 +3579,7 @@
         state.mp.room = roomRes.data;
         state.mp.players = playersRes.data || [];
         renderLobbyPlayers();
-        if (state.mp.room.status === 'racing' && !state.mp.starting && state.activeView === 'multiplayer') {
+        if (state.mp.room.status === 'racing' && !state.mp.starting && !state.mp.completedRaceIds.has(state.mp.room.race_id) && state.activeView === 'multiplayer') {
           launchMultiplayerRace(state.mp.room.race_id, state.mp.room.text_content);
         }
       }
@@ -3580,13 +3591,17 @@
         $('lobbyRoomMeta').textContent = `Classic • ${tName} • ${room.difficulty.toUpperCase()}`;
         $('lobbyPlayerCount').textContent = `${players.length} / ${room.max_players} Racers`;
         const isHost = room.host_id === state.user?.id;
+        const postRaceFinished = room.status === 'racing' && state.mp.completedRaceIds.has(room.race_id);
         $('lobbyStartBtn').style.display = isHost ? 'inline-flex' : 'none';
+        $('lobbyStartBtn').textContent = postRaceFinished ? '↻ Rematch Race' : '🏁 Start Race';
         $('lobbyStartBtn').disabled = players.length < 2;
         $('lobbyStartHint').textContent = isHost
           ? (players.length < 2
-            ? 'Waiting for at least 1 more racer to join (share the invite code or open a 2nd browser/incognito with another account).'
-            : 'Lineup ready! Click Start Race to launch all drivers.')
-          : 'Waiting for the room host to launch the race...';
+            ? (state.mp.selfTabCount >= 2
+              ? `⚠️ Both tabs are signed into the same Google account (${state.profile.username}), so they share 1 racer slot. Sign in with a different Google account in the 2nd browser/incognito to race 2 players!`
+              : 'Waiting for at least 1 more racer to join (share the invite code or open a 2nd browser/incognito with another Google account).')
+            : (postRaceFinished ? 'Race complete! Click Rematch Race to start another round.' : 'Lineup ready! Click Start Race to launch all drivers.'))
+          : (postRaceFinished ? 'Race complete! Waiting for the host to start a rematch...' : 'Waiting for the room host to launch the race...');
         const meInRoom = players.find(p => p.user_id === state.user?.id);
         $('lobbyReadyBtn').textContent = meInRoom?.is_ready ? '✓ Ready!' : 'Mark Ready';
         $('lobbyPlayersList').innerHTML = players.map((p) => {
@@ -3620,6 +3635,11 @@
         if (!state.mp.room || !state.user) return;
         await fetchRoomState();
         if (state.mp.players.length < 2) return toast('At least 2 players are needed to start a multiplayer race.', 'error');
+        if (state.mp.room.status !== 'waiting') {
+          const { error: remErr } = await state.sb.rpc('rematch_room', { p_room_id: state.mp.room.id, p_text_content: buildRaceText(state.mp.room.category, state.mp.room.difficulty) });
+          if (remErr) return toast(remErr.message, 'error');
+          await fetchRoomState();
+        }
         const { data: raceId, error } = await state.sb.rpc('start_room_race', { p_room_id: state.mp.room.id });
         if (error) return toast(error.message, 'error');
         const goAt = Date.now() + 3200;
@@ -3647,10 +3667,19 @@
 
       async function leaveMpRoom() {
         const roomId = state.mp.room?.id;
+        try {
+          state.mp.channel?.send({ type: 'broadcast', event: 'player_left', payload: { user_id: state.user?.id } });
+        } catch {}
+        state.mp.room = null;
+        state.mp.players = [];
+        state.mp.starting = false;
+        state.mp.selfTabCount = 1;
+        $('mpLobbyPanel').style.display = 'none';
+        $('mpMatchSetup').style.display = 'block';
         await cleanupMpChannel();
-        if (roomId && state.sb && state.user) await state.sb.rpc('leave_room', { p_room_id: roomId }).catch(() => {});
-        state.mp.room = null; state.mp.players = []; state.mp.starting = false;
-        $('mpLobbyPanel').style.display = 'none'; $('mpMatchSetup').style.display = 'block';
+        if (roomId && state.sb && state.user) {
+          try { await state.sb.rpc('leave_room', { p_room_id: roomId }); } catch {}
+        }
         refreshPublicRooms();
       }
 
@@ -3658,6 +3687,7 @@
         if (state.mp.pollTimer) { clearInterval(state.mp.pollTimer); state.mp.pollTimer = null; }
         if (state.mp.channel && state.sb) { try { await state.sb.removeChannel(state.mp.channel); } catch {} state.mp.channel = null; }
         state.mp.onlineIds.clear();
+        state.mp.selfTabCount = 1;
       }
 
       /* -------------------------------------------------------
@@ -4036,7 +4066,15 @@
         });
         $('activateNitroBtn').addEventListener('click', () => { RACE_ENGINE.activateNitro(); typingInput.focus({ preventScroll: true }); });
         $('raceMuteBtn').addEventListener('click', () => { updateSetting('muteAll', !state.profile.settings.muteAll); typingInput.focus({ preventScroll: true }); });
-        $('raceExitBtn').addEventListener('click', () => { RACE_ENGINE.stop(); if (state.race?.isMultiplayer) leaveMpRoom(); state.race = null; showView('home'); });
+        $('raceExitBtn').addEventListener('click', () => {
+          RACE_ENGINE.stop();
+          if (state.race?.isMultiplayer) {
+            if (state.race.raceId) state.mp.completedRaceIds.add(state.race.raceId);
+            leaveMpRoom();
+          }
+          state.race = null;
+          showView('home');
+        });
 
         $('resPrimaryActionBtn').addEventListener('click', async () => {
           AUDIO.playUiClick();
