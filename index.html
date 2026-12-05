@@ -1001,6 +1001,16 @@
           <div class="stat-card"><div class="stat-label">Accuracy / Chars</div><div class="stat-value" id="profAcc">100%</div><div class="stat-sub" id="profChars">0 chars typed</div></div>
           <div class="stat-card"><div class="stat-label">Record &amp; Rep</div><div class="stat-value" id="profWins">0W - 0L</div><div class="stat-sub" id="profTotalRaces">0 Races • 0 REP</div></div>
         </div>
+        <div class="panel panel-accent" style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <div>
+            <div class="form-label">Change Street Alias (Name)</div>
+            <div style="font-size:0.86rem;color:var(--steel-muted);">3–20 characters (letters, numbers, underscores). Shown on leaderboards and multiplayer.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex:1;max-width:360px;min-width:220px;">
+            <input class="input" id="editUsernameInput" minlength="3" maxlength="20" placeholder="NewStreetAlias" />
+            <button class="btn btn-primary btn-sm" id="saveUsernameBtn" type="button">Save Name</button>
+          </div>
+        </div>
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="panel"><h3 class="form-label" style="margin-bottom:10px;">Achievements</h3><div id="achievementsList" style="display:flex;flex-direction:column;gap:8px;"></div></div>
           <div class="panel">
@@ -3848,6 +3858,7 @@
       function renderProfile() {
         const p = state.profile, st = p.stats || {};
         $('profUsername').textContent = p.username; $('profAccountType').textContent = state.user ? 'Verified Cloud Driver' : 'Local Guest';
+        if (document.activeElement !== $('editUsernameInput')) $('editUsernameInput').value = p.username;
         $('profWpm').textContent = `${st.best_wpm || 0} / ${Math.round(st.avg_wpm || 0)}`; $('profStreak').textContent = `Best Streak: ${st.best_streak || 0}`;
         $('profAcc').textContent = `${st.best_accuracy ?? 100}%`; $('profChars').textContent = `${(st.total_chars_typed || 0).toLocaleString()} chars typed`;
         $('profWins').textContent = `${st.wins || 0}W - ${st.losses || 0}L`; $('profTotalRaces').textContent = `${st.total_races || 0} Races • ${st.reputation || 0} REP`;
@@ -4089,6 +4100,32 @@
         $('profileAuthActionBtn').addEventListener('click', async () => {
           if (state.user && state.sb) { await state.sb.auth.signOut(); toast('Signed out.', 'info'); } else openAuthModal('login');
         });
+        const saveAlias = async () => {
+          const newName = $('editUsernameInput').value.trim();
+          if (!/^[A-Za-z0-9_]{3,20}$/.test(newName)) {
+            return toast('Street Alias must be 3–20 letters, numbers, or underscores.', 'error');
+          }
+          if (newName === state.profile.username) return toast('That is already your current alias.', 'info');
+          $('saveUsernameBtn').disabled = true;
+          try {
+            if (state.user && state.sb) {
+              const { data, error } = await state.sb.rpc('update_username', { p_new_username: newName });
+              if (error) throw error;
+              state.profile.username = data || newName;
+            } else {
+              state.profile.username = newName;
+              saveLocalProfile();
+            }
+            syncAllUi();
+            toast(`Street Alias updated to ${state.profile.username}!`, 'success');
+          } catch (err) {
+            toast(err.message || 'Could not update alias', 'error');
+          } finally {
+            $('saveUsernameBtn').disabled = false;
+          }
+        };
+        $('saveUsernameBtn').addEventListener('click', saveAlias);
+        $('editUsernameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAlias(); });
         $('addRivalBtn').addEventListener('click', async () => {
           if (!state.user || !state.sb) return toast('Sign in first.', 'error');
           const uname = $('addRivalInput').value.trim(); if (!uname) return;

@@ -384,6 +384,42 @@ BEGIN
 END;
 $$;
 
+-- Update Driver Street Alias (validates format and uniqueness)
+CREATE OR REPLACE FUNCTION public.update_username(p_new_username text)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  v_clean text;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  v_clean := trim(COALESCE(p_new_username, ''));
+  IF v_clean !~ '^[A-Za-z0-9_]{3,20}$' THEN
+    RAISE EXCEPTION 'Street Alias must be 3–20 letters, numbers, or underscores';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE lower(username) = lower(v_clean) AND id <> uid) THEN
+    RAISE EXCEPTION 'That Street Alias is already taken. Choose another!';
+  END IF;
+
+  UPDATE public.profiles
+  SET username = v_clean, updated_at = now()
+  WHERE id = uid;
+
+  UPDATE public.room_players
+  SET username = v_clean
+  WHERE user_id = uid;
+
+  RETURN v_clean;
+END;
+$$;
+
 -- ============================================================================
 -- 6. HELPER: XP LEVEL CURVE & ROOM CODE GENERATOR
 -- ============================================================================
